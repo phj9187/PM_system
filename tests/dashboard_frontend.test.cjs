@@ -7,11 +7,11 @@ const source=fs.readFileSync('dashboard/app.js','utf8');
 
 function browser(storage=new Map()){
   const nodes=new Map();
-  const node=()=>({style:{},classList:{add(){},remove(){},toggle(){}},children:[],
+  const node=()=>{const on=new Set();return {on,style:{},classList:{add:c=>on.add(c),remove:c=>on.delete(c),toggle:(c,f=!on.has(c))=>f?on.add(c):on.delete(c)},children:[],
     clientWidth:1200,scrollLeft:0,scrollTop:0,
     append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},
-    addEventListener(){},setAttribute(){},focus(){},querySelector:()=>null,dataset:{},showModal(){this.open=true},close(){this.open=false},
-    click(){this.clicked=true},remove(){}});
+    addEventListener(){},setAttribute(){},focus(){},querySelector:()=>null,querySelectorAll:()=>[],dataset:{},showModal(){this.open=true},close(){this.open=false},
+    click(){this.clicked=true},remove(){}}};
   const document={getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},
     createElement:node,createElementNS:node,createTextNode:t=>({textContent:t}),querySelector:()=>node(),querySelectorAll:()=>[],body:node()};
   const context=vm.createContext({document,location:{protocol:'file:',pathname:'/test/index.html',href:'file:///test/index.html',hash:''},
@@ -39,7 +39,7 @@ test('파일 모드에서 프로젝트 생성·목표 저장·재접속·타임�
     next.tasks.push({id:'t',title:'첫 작업',start:iso(today()),end:iso(today()+2),status:'진행 중',owner:'테스트',note:'',goal:'g',predecessor:''});await save(next)})()`);
   assert.equal(app.nodes.get('projectTitle').textContent,'검증 프로젝트');
   assert.equal(app.nodes.get('crumb').textContent,'검증 프로젝트');
-  assert.equal(app.nodes.get('goals').children[0].textContent,'저장된 목표');
+  assert.equal(app.nodes.get('goals').children[0].children[1].textContent,'저장된 목표');
   app.run(`openEditor('goals','g')`);
   assert.equal(app.nodes.get('editor').open,true);
   app.nodes.get('zoomIn').onclick();
@@ -187,4 +187,29 @@ test('내 프로젝트 목록은 모든 프로젝트의 작업을 거르고 검�
   assert.deepEqual(pick(3),['늦음','오늘','미정','나중','끝']);
   app.nodes.get('finder').value='지은';app.nodes.get('finder').oninput();
   assert.deepEqual(names(),['늦음']);
+});
+
+test('타임라인은 이어진 일과 문제 경로를 강조하고, 숨긴 목표는 대시보드에서만 빠진다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{const next=structuredClone(state),t=(id,goal,predecessor,start,end)=>({id,title:id,start:iso(today()+start),end:iso(today()+end),owner:'민지',status:'예정',goal,predecessor,note:''});
+    next.goals=['g1','g2'].map(id=>({id,title:id,due:iso(today()+9),done:false,note:''}));
+    next.tasks=[t('늦음','g1','',-5,-2),t('다음','g2','늦음',0,2),t('별개','g2','',0,3)];await save(next)})()`);
+  await app.run(`go('dashboard')`);
+  const cards=(world='world')=>app.nodes.get(world).children.filter(n=>n.className?.startsWith('task '));
+  const off=()=>cards().filter(n=>n.on.has('off')).map(n=>n.title.split(' ')[0]);
+  assert.deepEqual(off(),[]);
+  app.nodes.get('focusRisk').onclick();
+  assert.deepEqual(off(),['별개']); // 늦은 일과 그 뒤에 이어진 일만 진하게 남는다.
+  app.nodes.get('focusRisk').onclick();
+  const lone=cards().find(n=>n.title.startsWith('별개'));
+  lone.onpointerenter({pointerType:'mouse'});
+  assert.deepEqual(off().sort(),['늦음','다음']);
+  assert.ok(cards().includes(lone)); // 다시 그리지 않으므로 누르던 카드가 그대로 있다.
+  lone.onpointerleave();assert.deepEqual(off(),[]);
+  const pill=text=>app.nodes.get('sides').children.flatMap(n=>n.children||[]).find(n=>n.textContent===text);
+  pill('g2').onclick();
+  assert.equal(cards().length,1);
+  await app.run(`go('missions')`);assert.equal(cards('mWorld').length,3);
+  await app.run(`go('dashboard')`);pill('g2').onclick();
+  assert.equal(cards().length,3);
 });

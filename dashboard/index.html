@@ -31,7 +31,7 @@ header{position:sticky;top:0;z-index:30;min-height:56px;background:#fffffff2;bac
 .time{display:flex;flex-direction:column;min-width:0;min-height:0;padding:16px}
 .board{display:flex;flex-direction:column;flex:1;min-height:0;background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
 .toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:9px 14px;background:var(--bg);border-bottom:1px solid var(--line)}
-.sides{font-size:12px;font-weight:600;color:var(--text);min-width:0}.sides span{margin-right:10px}.sides b{font-weight:700}.g0{color:#4338ca}.g1{color:var(--sky)}.g2{color:#7e22ce}.g3{color:#0f766e}.g4{color:#9d174d}.g5{color:#475569}
+.sides{display:flex;gap:4px 10px;flex-wrap:wrap;font-size:12px;font-weight:600;color:var(--text);min-width:0}.side{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}.sides b{font-weight:700}.g0{color:#4338ca}.g1{color:var(--sky)}.g2{color:#7e22ce}.g3{color:#0f766e}.g4{color:#9d174d}.g5{color:#475569}
 .toolbar button{padding:5px 10px;font-size:12px}.zoom{display:flex;align-items:center;gap:4px;font-size:12px}
 .viewport{flex:1;min-height:0;overflow:auto;position:relative;cursor:grab;scrollbar-width:thin}.viewport.dragging{cursor:grabbing;user-select:none}
 .world{position:relative}
@@ -43,7 +43,9 @@ header{position:sticky;top:0;z-index:30;min-height:56px;background:#fffffff2;bac
 .task{position:absolute;z-index:5;display:flex;flex-direction:column;justify-content:flex-start;text-align:left;border:2px solid;border-radius:12px;padding:7px 10px;overflow:hidden;box-shadow:var(--shadow);font-weight:400}
 .task:hover{box-shadow:0 4px 8px #0f172a24}.task b{font-size:12.5px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0;max-width:100%}
 .task .meta{font-size:11px;line-height:1.45;margin-top:2px;overflow-wrap:anywhere}.task .note{font-size:11px;line-height:1.45;margin-top:4px;opacity:.85;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.task.tight{padding-top:3px;padding-bottom:3px;justify-content:center}.task.sel{outline:2px solid var(--indigo);outline-offset:2px}.task.dim{background:#f8fafc;border-color:#cbd5e1;color:var(--muted);box-shadow:none}
+.task.tight{padding-top:3px;padding-bottom:3px;justify-content:center}.task.sel{outline:2px solid var(--indigo);outline-offset:2px}/* 이어진 일 강조: off는 관계없는 일, on은 이어진 일 */
+.task,.edge,.lines line{transition:opacity .15s}.off{opacity:.3}.task.on{box-shadow:0 0 0 3px #c7d2fe,0 4px 10px #0f172a1f;z-index:8}.edge{stroke-width:1.8}.edge.on{stroke-width:3}@media(prefers-reduced-motion:reduce){.task,.edge,.lines line{transition:none}}
+.task.dim{background:#f8fafc;border-color:#cbd5e1;color:var(--muted);box-shadow:none}
 .narrow .task{padding:6px 6px}.narrow .task b{white-space:normal;overflow-wrap:anywhere;font-size:12px}.narrow .task:is(.tight,.short) b{white-space:nowrap}.narrow .tick{left:4px}
 .st-done{background:#ecfdf5;border-color:#34d399;color:#022c22}.st-doing{background:#eef2ff;border-color:#818cf8;color:#1e1b4b}.st-todo{background:#fff;border-color:#cbd5e1;border-style:dashed;color:#1e293b}
 .st-late{background:repeating-linear-gradient(-45deg,#fff1f2 0 8px,#ffe4e6 8px 14px);border-color:#f43f5e;color:#4c0519}.st-block{background:#fff7ed;border-color:#fb923c;color:#431407}.st-dec{background:#fffbeb;border-color:#fbbf24;color:#451a03}
@@ -62,7 +64,7 @@ header{position:sticky;top:0;z-index:30;min-height:56px;background:#fffffff2;bac
 .goals{display:grid;gap:4px;margin-top:6px}.goal{display:block;width:100%;border:0;background:none;padding:6px 8px;margin:0 -8px;width:calc(100% + 16px);text-align:left;overflow-wrap:anywhere}
 .bar{height:6px;border-radius:9px;background:var(--soft);overflow:hidden;margin-top:5px}.bar i{display:block;height:100%;border-radius:9px;background:currentColor}
 .attention{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.attention button{display:flex;justify-content:space-between;align-items:center;padding:8px 12px}.number{font-size:18px;font-weight:700}
-.stack{display:grid;gap:8px}.alert{display:block;width:100%;text-align:left;border-width:2px;border-style:solid;border-radius:12px;padding:10px 12px;font-weight:400}.alert b{display:block;font-size:13.5px;overflow-wrap:anywhere}.alert span{display:block;font-size:12px;margin-top:2px}.alert:hover{box-shadow:0 4px 8px #0f172a1f}
+.stack{display:grid;gap:8px}.alert{display:block;width:100%;text-align:left;border-width:2px;border-style:solid;border-radius:12px;padding:10px 12px;font-weight:400}.alert b{display:block;font-size:13.5px;overflow-wrap:anywhere}.alert>span{display:block;font-size:12px;margin-top:2px}.alert:hover{box-shadow:0 4px 8px #0f172a1f}
 .line{display:flex;justify-content:space-between;gap:10px;width:100%;border:0;border-top:1px solid var(--soft);border-radius:0;background:none;padding:9px 2px;text-align:left}.line:first-child{border-top:0}.line>span:first-child{min-width:0;overflow-wrap:anywhere}.line .muted{white-space:nowrap;font-weight:400}
 summary{cursor:pointer;font-size:12.5px;color:var(--muted);margin-bottom:8px}#missionHint:empty,.saved:empty{display:none}
 /* 상세 */
@@ -111,7 +113,7 @@ body{background:#f5f7fb;word-break:keep-all}
 #filters [aria-pressed=true]{background:#312e81;color:white;border-color:#312e81}
 #myWorkPanel,.project-card{box-shadow:0 3px 14px #24355a08;border-radius:17px}
 #myWork{display:block}
-.fbTask{display:grid;grid-template-columns:80px 1fr auto;text-align:left;align-items:center;gap:12px;width:100%;padding:13px 6px;border:0;border-top:1px solid #edf0f6;border-radius:0;background:white;font-size:14px;color:#334155}
+.fbTask{display:grid;grid-template-columns:96px 1fr auto;text-align:left;align-items:center;gap:12px;width:100%;padding:13px 6px;border:0;border-top:1px solid #edf0f6;border-radius:0;background:white;font-size:14px;color:#334155}
 .fbTask:hover{background:#f5f6ff}.fbTask small{display:block;color:#64748b;font-weight:400;margin-top:3px}.fbTask strong{overflow-wrap:anywhere}.fbTask .badge{justify-self:start}.fbRed{color:#be123c}
 .project-card progress{width:100%;height:8px;accent-color:#4f46e5;margin-top:10px}
 @media(max-width:540px){#filters{gap:5px}#filters button{padding:6px 8px;font-size:12px}.fbTask{grid-template-columns:1fr auto;gap:5px}.fbTask>span:nth-child(2){grid-row:2;grid-column:1/-1}}
@@ -119,6 +121,13 @@ body{background:#f5f7fb;word-break:keep-all}
 .world.overview .task b{font-size:12px;line-height:16px;white-space:nowrap;max-width:100%;text-overflow:ellipsis}
 .world.overview .task:not(.tight) b{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;overflow-wrap:anywhere}
 .world.overview .task:is(:hover,:focus-visible){z-index:9;box-shadow:0 2px 7px #0f172a24}
+.ico{width:1.15em;height:1.15em;vertical-align:-.2em;margin-right:4px;flex-shrink:0}.pin .ico{margin-right:3px}.pin.icon .ico{margin:0;width:14px;height:14px;vertical-align:-3px}
+.toolbar .goal-pill{border-radius:99px;padding:2px 10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.goal-pill[aria-pressed=true]{background:#eef2ff;border-color:#a5b4fc}.goal-pill[aria-pressed=false]{background:#fff;border-style:dashed;color:var(--muted);text-decoration:line-through}
+#focusRisk{margin-right:auto;color:var(--rose)}#focusRisk[aria-pressed=true]{background:#be123c;border-color:#be123c;color:#fff}
+.nudges{position:sticky;bottom:calc(68px + env(safe-area-inset-bottom));z-index:18;display:flex;justify-content:space-between;padding:0 8px 8px;pointer-events:none}.nudges button{pointer-events:auto;padding:6px 11px;font-size:12px;box-shadow:0 2px 8px #0f172a1f}
+.ico+span::before{content:"\2060"}
+@media(max-width:859px){.wide{display:none}.toolbar{padding:8px 10px;gap:7px 8px}.sides{gap:4px 8px}.toolbar .goal-pill{max-width:120px}}
+.world.overview.narrow .task{padding:3px 4px;border-left-width:3px}.world.overview.narrow .task b{font-size:11.5px}.world.overview.narrow .task .ico{width:11px;height:11px;margin-right:2px;vertical-align:-1px}
 </style></head><body>
 <header><div class="row"><button id="brand" class="brand" aria-label="내 프로젝트 목록으로"><span class="logo" aria-hidden="true">F</span><span class="name">플로우보드</span></button><button id="backToProjects" class="back hidden">← 내 프로젝트</button><span id="crumb" class="crumb"></span><span id="headChips" class="row hidden"><span id="todayChip" class="chip dark"></span><button id="lateChip" class="chip late"></button><button id="decChip" class="chip dec"></button></span></div>
 <div class="row"><nav id="projectTabs" class="tabs" aria-label="프로젝트 화면"><button class="tab" data-view="home" aria-current="page">프로젝트 홈</button><button class="tab" data-view="dashboard">대시보드</button><button class="tab" data-view="missions">내 임무</button></nav><span id="chatLink" class="chat-link" title="팀 채팅은 Discord에서 합니다.">팀 채팅 · Discord (연결 전)</span><div id="account" class="row hidden"><span id="accountName" class="crumb"></span><button id="logout" class="back">로그아웃</button></div></div></header>
@@ -143,9 +152,9 @@ body{background:#f5f7fb;word-break:keep-all}
 <article class="panel hidden" id="dashInboxPanel"><h2>Discord 제안 <span id="dashInboxCount" class="count">0</span></h2><div id="dashInbox"></div><button id="discordAlert" class="link hidden"></button></article>
 <div id="dashboardActions"><p id="saved" class="muted saved" role="status"></p><details><summary>백업과 새로고침</summary><div class="row"><button id="reload" class="back">새로고침</button><button id="export" class="back">백업 저장</button><button id="import" class="back">백업 불러오기</button><input type="file" id="file" accept="application/json,.json" hidden></div><p id="storageNote" class="muted">서버 파일에 저장 · 코랩 종료 전 백업 저장</p></details></div>
 </div><div id="detail" class="detail hidden" role="region" aria-label="상세 정보"></div></section>
-<section class="time" aria-label="세로 타임라인"><div class="board"><div class="toolbar"><div id="sides" class="sides"></div><div class="row"><button id="today">오늘</button><button id="fit">전체 맞춤</button><span class="zoom"><button id="zoomOut" aria-label="날짜 간격 좁게">−</button><output id="zoom">100%</output><button id="zoomIn" aria-label="날짜 간격 넓게">+</button></span><button id="addTask" class="primary">작업 추가</button></div></div>
-<div id="viewport" class="viewport" aria-label="프로젝트 타임라인. 날짜가 위에서 아래로 흐릅니다." tabindex="0"><div id="world" class="world"></div></div></div>
-<div class="legend"><span class="badge st-done">✓ 완료</span><span class="badge st-late">⚠ 기한 지남</span><span class="badge st-doing">● 진행 중</span><span class="badge st-todo">○ 예정</span><span class="badge st-block">■ 차단</span><span>화살표 · 앞 작업에서 다음 작업으로</span></div></section></main>
+<section class="time" aria-label="세로 타임라인"><div class="board"><div class="toolbar"><div id="sides" class="sides"></div><button id="focusRisk" class="hidden" aria-pressed="false">문제 경로<span class="wide">만 강조</span></button><div class="row"><button id="today">오늘</button><button id="fit">전체 맞춤</button><span class="zoom"><button id="zoomOut" aria-label="날짜 간격 좁게">−</button><output id="zoom">100%</output><button id="zoomIn" aria-label="날짜 간격 넓게">+</button></span><button id="addTask" class="primary">작업 추가</button></div></div>
+<div id="viewport" class="viewport" aria-label="프로젝트 타임라인. 날짜가 위에서 아래로 흐릅니다." tabindex="0"><div id="world" class="world"></div></div><div id="nudges" class="nudges hidden"><button id="panLeft">← 왼쪽 가지</button><button id="panRight">오른쪽 가지 →</button></div></div>
+<div class="legend" id="legend"><span>화살표 · 앞 작업에서 다음 작업으로. 작업에 마우스를 올리거나 누르면 이어진 일만 진하게 보입니다.</span></div></section></main>
 <main id="missionView" class="view split hidden" aria-label="개인별 임무 창"><section id="missionInfo" class="info" aria-label="내 임무 정보"><div class="info-main">
 <label>담당자<select id="member"></select></label><p id="missionHint" class="muted" style="margin:0">담당자로 지정된 작업을 모아 봅니다. 로그인 기능이 생기기 전까지는 이름을 직접 고릅니다.</p>
 <div class="counts"><div><span class="muted">늦음·차단</span><div id="mIssue" class="number">0</div></div><div><span class="muted">진행 중</span><div id="mDoing" class="number">0</div></div><div><span class="muted">예정</span><div id="mTodo" class="number">0</div></div><div><span class="muted">완료</span><div id="mDone" class="number">0</div></div></div>
