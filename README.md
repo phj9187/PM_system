@@ -74,6 +74,12 @@ node --test tests/dashboard_frontend.test.cjs
 python scripts/build_notebook.py
 ```
 
+## 팀이 함께 쓰기 (Supabase + Discord 로그인)
+
+`dashboard/config.js`에 Supabase 연결 정보를 넣으면 앱이 공용 저장소에 저장하고 Discord 계정으로 로그인합니다.
+팀장이 초대 링크로 팀원을 부르고, 팀원만 프로젝트를 볼 수 있습니다. 비워 두면 기존 저장 방식 그대로 동작합니다.
+준비 순서는 [Supabase 설정 안내](docs/supabase-setup.md)를 참고하세요.
+
 ## 설계 범위
 
 | 영역 | 현재 방향 |
@@ -94,6 +100,9 @@ Colab은 개발·검증 환경이며, 상시 운영 환경은 별도로 결정�
 - `CONTRIBUTING.md`: 공동 개발 방식
 - `dashboard/server.py`: 의존성 없는 저장·검증·접속 인증 서버
 - `dashboard/index.html`: 실제 편집 및 타임라인 탐색 화면
+- `dashboard/cloud.js`, `dashboard/config.js`: Supabase 저장·Discord 로그인 연결과 공개 연결 정보
+- `dashboard/vendor/supabase.js`: Supabase 공식 브라우저 라이브러리(MIT)
+- `supabase/schema.sql`: 데이터베이스 구조와 접근 권한
 - `dashboard/colab.py`: Colab 전용 링크와 선택적 Gradio 공유 연결
 - `notebooks/PM_system.ipynb`: 소스를 포함한 독립 실행 노트북
 - `scripts/build_notebook.py`: 실행 노트북 재생성

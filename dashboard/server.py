@@ -25,6 +25,7 @@ STATUSES = ('예정', '진행 중', '완료', '차단')
 # 앱 설치(PWA)에 필요한 화면 파일. 운영 데이터는 포함하지 않는다.
 PUBLIC_FILES = {'manifest.webmanifest': 'application/manifest+json; charset=utf-8',
                 'sw.js': 'text/javascript; charset=utf-8',
+                'cloud.js': 'text/javascript; charset=utf-8',
                 'icon.svg': 'image/svg+xml'}
 
 
@@ -228,6 +229,10 @@ def start_server(port=8765, data_path=None, token=None, auto_sync=True):
                     f'pm_access={token}; Path=/; HttpOnly; SameSite=Lax'})
                 return
             name = url.path.rsplit('/', 1)[-1]
+            if name == 'config.js':
+                # 이 서버로 열면 항상 서버 파일에 저장한다. Supabase 연결 정보는 인터넷에 올린 앱에서만 쓴다.
+                self.reply(200, b'globalThis.PM_CONFIG={};', 'text/javascript; charset=utf-8')
+                return
             if name in PUBLIC_FILES:
                 # 설치형 앱 파일은 데이터가 없어 접속 키 없이 제공한다.
                 self.reply(200, (ROOT/name).read_bytes(), PUBLIC_FILES[name])

@@ -10,7 +10,7 @@ def cell(kind, source):
     return out
 
 files = {f'dashboard/{name}': (ROOT/'dashboard'/name).read_text(encoding='utf-8')
-         for name in ('__init__.py','server.py','inbox.py','colab.py','index.html','app.js',
+         for name in ('__init__.py','server.py','inbox.py','colab.py','index.html','app.js','cloud.js',
                          'manifest.webmanifest','sw.js','icon.svg')}
 # Discord 제안함이 쓰는 정리 모듈(표준 라이브러리만 사용).
 files.update({f'integrations/{name}': (ROOT/'integrations'/name).read_text(encoding='utf-8')
