@@ -11,8 +11,8 @@
 
 ## 1. Supabase 프로젝트 만들기
 
-1. https://supabase.com/dashboard 에서 가입하고 **New project**를 누릅니다.
-2. 이름은 자유롭게, 지역은 **Northeast Asia (Seoul)** 을 고릅니다. 데이터베이스 비밀번호는 자동 생성한 뒤 비밀번호 관리 앱에 보관합니다.
+1. https://supabase.com/dashboard 에서 가입하고 **New project**를 누릅니다. 조직(organization)이 없으면 먼저 하나 만들고(예: `Flowboard`, Free 요금제) 그 안에 만듭니다.
+2. 이름은 예를 들어 `flowboard`로 하고, 지역은 **Northeast Asia (Seoul)** 을 고릅니다. 데이터베이스 비밀번호는 자동 생성한 뒤 비밀번호 관리 앱에 보관합니다.
 
 ## 2. 데이터 구조 만들기
 

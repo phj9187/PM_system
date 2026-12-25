@@ -4,7 +4,7 @@ Bot 코드는 `integrations/discord/`에 있고 Python 3.10 이상의 표준 라
 
 ## 1. 개발자 포털에서 Bot 만들기 (사용자)
 
-1. https://discord.com/developers/applications 에서 **New Application**을 누르고 이름(예: PM System)을 정합니다.
+1. https://discord.com/developers/applications 에서 **New Application**을 누르고 이름(예: 플로우보드)을 정합니다.
 2. **General Information**의 **Application ID**를 복사해 둡니다. 비밀 값이 아닙니다.
 3. 왼쪽 **Bot** 메뉴에서
    - **Privileged Gateway Intents**의 **Message Content Intent**를 켜고 저장합니다.
