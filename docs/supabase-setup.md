@@ -49,6 +49,10 @@ Supabase 화면 위쪽 **Connect**에서 Project URL과 Publishable key를 복�
 - Discord 계정이 있으면 누구나 로그인하고 자기 프로젝트를 만들 수 있습니다. 다른 팀의 프로젝트는 보이지 않습니다.
 - Discord 대화 자동 인식은 [따로 켭니다](discord-proposals-setup.md).
 
+## 자동 백업
+
+매일 비공개 저장소에 백업하고 되돌리는 방법은 [자동 백업 안내](../backup/README.md)에 있습니다.
+
 ## 시험 방법
 
 ```sh

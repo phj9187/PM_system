@@ -104,6 +104,7 @@ Colab은 개발·검증 환경이며, 상시 운영 환경은 별도로 결정�
 - `dashboard/cloud.js`, `dashboard/config.js`: Supabase 저장·Discord 로그인 연결과 공개 연결 정보
 - `dashboard/vendor/supabase.js`: Supabase 공식 브라우저 라이브러리(MIT)
 - `supabase/schema.sql`: 데이터베이스 구조와 접근 권한
+- `backup/`: 자동 백업과 복원([안내](backup/README.md))
 - `dashboard/colab.py`: Colab 전용 링크와 선택적 Gradio 공유 연결
 - `notebooks/PM_system.ipynb`: 소스를 포함한 독립 실행 노트북
 - `scripts/build_notebook.py`: 실행 노트북 재생성

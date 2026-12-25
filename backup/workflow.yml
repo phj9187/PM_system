@@ -1,0 +1,32 @@
+# 비공개 백업 저장소의 .github/workflows/backup.yml 로 복사해 쓴다. 공개 저장소에서는 실행하지 않는다.
+name: Daily backup
+on:
+  schedule:
+    - cron: '17 19 * * *'  # 한국 시간 매일 새벽 4시 17분
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: backup
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 비공개 저장소인지 확인 (공개로 바뀌었으면 여기서 멈춘다)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+      - uses: actions/checkout@v4
+      - name: 백업
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+        run: python3 backup.py backups
+      - name: 저장
+        run: |
+          git config user.name 'flowboard-backup'
+          git config user.email 'flowboard-backup@users.noreply.github.com'
+          git add -A backups
+          git diff --cached --quiet || git commit -qm "백업 $(TZ=Asia/Seoul date +%F)"
+          git push -q

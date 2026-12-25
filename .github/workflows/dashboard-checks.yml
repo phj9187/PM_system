@@ -31,4 +31,4 @@ jobs:
       PM_TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v4
-      - run: python3 -m unittest tests.test_supabase_schema -v
+      - run: python3 -m unittest tests.test_supabase_schema tests.test_backup -v
