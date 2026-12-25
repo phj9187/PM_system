@@ -126,8 +126,34 @@ class SchemaTests(unittest.TestCase):
         self.denied(OUTSIDER, f"select public.join_project('{code}')", '만료')
         self.denied(MEMBER, f"select public.remove_member('{self.pid}', '{OWNER}')", '권한')
         self.denied(OWNER, f"select public.remove_member('{self.pid}', '{OWNER}')", '팀장')
+        code = json.loads(as_user(OWNER, f"select public.create_invite('{self.pid}')"))['code']
         as_user(OWNER, f"select public.remove_member('{self.pid}', '{MEMBER}')")
-        self.assertEqual(as_user(MEMBER, 'select count(*) from public.projects'), '0')
+        for table in ('projects', 'project_history', 'project_members'):
+            self.assertEqual(as_user(MEMBER, f'select count(*) from public.{table}'), '0')
+        self.denied(MEMBER, f"select public.save_project('{self.pid}', {state()}, 1)", '팀원이 아닙니다')
+        self.denied(MEMBER, f"select public.join_project('{code}')", '만료')
+
+    def test_leaving_keeps_invite(self):
+        self.join()
+        as_user(MEMBER, f"select public.remove_member('{self.pid}', '{MEMBER}')")
+        self.assertEqual(psql(f"select count(*) from public.project_invites where project_id = '{self.pid}'"), '1')
+
+    def test_dates_that_would_freeze_the_screen_are_rejected(self):
+        task = lambda start, end: state(tasks=[{'id': 'a', 'title': 'b', 'start': start, 'end': end, 'status': '예정'}])
+        for start, end in (('2026-02-30', '2026-03-01'), ('0000-01-01', '2026-03-01'), ('2026-12-01', '9999-12-31')):
+            self.denied(OWNER, f"select public.save_project('{self.pid}', {task(start, end)}, 1)", '형식' if end < '9' else '10년')
+        as_user(OWNER, f"select public.save_project('{self.pid}', {task('2024-02-29', '2027-01-01')}, 1)")
+
+    def test_storage_limits(self):
+        psql(f"insert into public.project_history (project_id, revision, state) select '{self.pid}', n, "
+             "jsonb_build_object('x', (select string_agg(md5(random()::text || n || g), '') from generate_series(1, 30000) g)) "
+             "from generate_series(2, 9) n")
+        psql(f"update public.projects set revision = 9 where id = '{self.pid}'")
+        as_user(OWNER, f"select public.save_project('{self.pid}', {state()}, 9)")
+        self.assertEqual(psql(f"select max(revision), sum(pg_column_size(state)) <= 5000000, count(*) > 2 from public.project_history where project_id = '{self.pid}'"), '10|t|t')
+        psql(f"insert into public.projects (state, created_by) select {state('한도')}, '{OUTSIDER}' from generate_series(1, 20)")
+        self.denied(OUTSIDER, f'select public.create_project({state()})', '20개')
+        psql(f"delete from public.projects where created_by = '{OUTSIDER}'")
 
 
 class ConfigTests(unittest.TestCase):

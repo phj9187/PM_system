@@ -157,7 +157,10 @@ async function checkRemote(){
     const next=await request('projects/'+encodeURIComponent(pid)+'/state');
     if(pid!==projectId||busy||!state||next.revision<=state.revision)return;
     applyRemote(next);$('saved').textContent='다른 팀원이 바꾼 내용을 반영했습니다 · '+new Date().toLocaleTimeString('ko-KR');
-  }catch(_){/* 잠시 끊긴 연결은 다음 확인 때 다시 시도한다. */}finally{watching=false}
+  }catch(e){
+    // 내보내졌으면 보던 내용을 치우고 목록으로 돌아간다. 잠시 끊긴 연결은 다음 확인 때 다시 시도한다.
+    if(e.missing&&pid===projectId){for(const id of ['editor','listing'])$(id).close();toast('이 프로젝트의 팀원이 아니어서 목록으로 돌아왔습니다.');go('projects')}
+  }finally{watching=false}
 }
 async function acceptInvite(code){
   try{const pid=await cloud.join(code);toast('프로젝트에 참여했습니다.');return go('home',pid)}
@@ -176,7 +179,7 @@ function renderTeam(){
     const row=el('div','list-item');row.append(el('span','',m.name+(m.role==='owner'?' · 팀장':'')+(m.me?' (나)':'')));
     if(m.role!=='owner'&&(owner||m.me)){
       const b=el('button','danger',m.me?'나가기':'내보내기');
-      b.onclick=async()=>{if(!confirm(m.me?'이 프로젝트에서 나갈까요? 다시 들어오려면 초대 링크가 필요합니다.':m.name+' 님을 내보낼까요? 이 프로젝트를 더 볼 수 없게 됩니다.'))return;try{await cloud.removeMember(projectId,m.id);if(m.me)return go('projects');await loadTeam()}catch(e){toast(e.message)}};
+      b.onclick=async()=>{if(!confirm(m.me?'이 프로젝트에서 나갈까요? 다시 들어오려면 초대 링크가 필요합니다.':m.name+' 님을 내보낼까요? 이 프로젝트를 더 볼 수 없게 되고, 지금 초대 링크도 취소됩니다.'))return;try{await cloud.removeMember(projectId,m.id);if(m.me)return go('projects');await loadTeam()}catch(e){toast(e.message)}};
       row.append(b);
     }
     $('teamList').append(row);
