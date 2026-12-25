@@ -25,11 +25,11 @@ alter table auth.users add column if not exists instance_id uuid, add column if 
   add column if not exists confirmation_token text, add column if not exists recovery_token text,
   add column if not exists email_change_token_new text, add column if not exists email_change text,
   add column if not exists confirmed_at timestamptz generated always as (email_confirmed_at) stored;
-create table if not exists auth.identities (
-  id uuid primary key default gen_random_uuid(), provider_id text not null,
-  user_id uuid not null references auth.users (id) on delete cascade, identity_data jsonb not null,
-  provider text not null, last_sign_in_at timestamptz, created_at timestamptz, updated_at timestamptz,
-  email text generated always as (lower(identity_data->>'email')) stored, unique (provider_id, provider));
+alter table auth.identities add column if not exists id uuid primary key default gen_random_uuid(),
+  add column if not exists identity_data jsonb, add column if not exists last_sign_in_at timestamptz,
+  add column if not exists created_at timestamptz, add column if not exists updated_at timestamptz,
+  add column if not exists email text generated always as (lower(identity_data->>'email')) stored,
+  add unique (provider_id, provider);
 """
 
 

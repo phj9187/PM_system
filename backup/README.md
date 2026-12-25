@@ -32,6 +32,8 @@
 2. `python restore.py backups/날짜/all.json restore.sql`로 복원 파일을 만듭니다.
 3. `restore.sql`을 SQL Editor에서 실행합니다. 없어진 것만 채우고 지금 있는 내용은 덮어쓰지 않습니다.
 
+Discord 자동 인식용 설정값(`private.settings`)은 비밀 값이라 백업하지 않습니다. [Discord 제안함 안내](../docs/discord-proposals-setup.md)대로 다시 넣습니다.
+
 같은 Discord 계정으로 로그인하면 원래 프로젝트와 권한이 그대로 이어집니다. 확인이 끝나면 `restore.sql`은 지웁니다.
 
 ## 표를 새로 추가할 때
