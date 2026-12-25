@@ -54,6 +54,44 @@ create table if not exists public.project_history (
   primary key (project_id, revision)
 );
 
+-- Discord 대화 자동 인식 -------------------------------------------------------
+-- 프로젝트마다 Discord 채널 하나를 연결한다. 대화 원문은 저장하지 않고 어디까지 읽었는지(cursor)만 남긴다.
+create table if not exists public.project_discord (
+  project_id uuid primary key references public.projects (id) on delete cascade,
+  channel_id text not null check (channel_id ~ '^\d{5,25}$'),
+  channel_name text not null default '',
+  guild_id text not null default '',
+  cursor text not null default '',
+  linked_by uuid references auth.users (id) on delete set null,
+  last_try timestamptz,
+  last_sync timestamptz,
+  last_error text not null default '',
+  syncing_until timestamptz
+);
+
+-- Gemini가 대화에서 찾은 제안. 사람이 추가하거나 거절해야 대시보드가 바뀐다.
+create table if not exists public.proposals (
+  id uuid primary key default gen_random_uuid(),
+  project_id uuid not null references public.projects (id) on delete cascade,
+  kind text not null check (kind in ('goal', 'task', 'conflict')),
+  status text not null default 'proposed' check (status in ('proposed', 'accepted', 'rejected', 'resolved')),
+  title text not null check (char_length(title) between 1 and 500),
+  title_key text not null,
+  fields jsonb not null default '{}',
+  evidence jsonb not null default '[]',
+  created_at timestamptz not null default now(),
+  decided_by uuid references auth.users (id) on delete set null,
+  decided_at timestamptz,
+  unique (project_id, kind, title_key)
+);
+create index if not exists proposals_recent on public.proposals (project_id, created_at desc);
+
+-- 10분마다 수집 기능을 부르는 예약 작업임을 확인하는 값. 처음 실행할 때 무작위로 만들어지고 화면·코드에는 나오지 않는다.
+create table if not exists private.settings (name text primary key, value text not null);
+insert into private.settings (name, value)
+  values ('cron_secret', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''))
+  on conflict (name) do nothing;
+
 -- 권한 확인 함수 -----------------------------------------------------------
 create or replace function private.is_member(pid uuid) returns boolean
 language sql stable security definer set search_path = '' as $$
@@ -240,12 +278,147 @@ begin
 end;
 $$;
 
+-- Discord 제안을 처리하는 함수 -------------------------------------------------
+-- 수집 기능(discord-sync)이 요청한 사람을 확인할 때 쓴다. Discord 계정 번호는 본인이 바꿀 수 없는 로그인 기록에서 읽는다.
+create or replace function public.my_discord_access(p_id uuid) returns jsonb
+language sql stable security definer set search_path = '' as $$
+  select jsonb_build_object('user_id', (select auth.uid()), 'member', private.is_member(p_id),
+    'owner', private.is_owner(p_id),
+    'discord_id', (select i.provider_id from auth.identities i
+                   where i.user_id = (select auth.uid()) and i.provider = 'discord' limit 1));
+$$;
+
+create or replace function public.unlink_discord(p_id uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not private.is_owner(p_id) then raise exception '팀장만 채널 연결을 바꿀 수 있습니다.'; end if;
+  delete from public.project_discord d where d.project_id = p_id;
+end;
+$$;
+
+-- 제안을 목표·작업으로 추가한다. 그 순간의 최신 상태 뒤에 붙이므로 다른 팀원의 저장을 덮어쓰지 않는다.
+create or replace function public.accept_proposal(p_proposal uuid, p_item jsonb) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  uid uuid := (select auth.uid());
+  prop public.proposals;
+  cur jsonb;
+  grp text;
+  item jsonb;
+  rev integer;
+begin
+  select * into prop from public.proposals p where p.id = p_proposal;
+  if uid is null or prop.id is null or not private.is_member(prop.project_id) then
+    raise exception '제안을 찾을 수 없습니다.';
+  end if;
+  -- 저장과 같은 순서로 프로젝트를 먼저 잠근 뒤 제안 상태를 다시 확인한다.
+  select p.state into cur from public.projects p where p.id = prop.project_id for update;
+  select * into prop from public.proposals p where p.id = p_proposal for update;
+  if prop.status is distinct from 'proposed' or prop.kind not in ('goal', 'task') then
+    raise exception '이미 처리한 제안입니다.';
+  end if;
+  if jsonb_typeof(p_item) is distinct from 'object' then raise exception '항목 형식이 올바르지 않습니다.'; end if;
+  grp := prop.kind || 's';
+  item := p_item || jsonb_build_object('id', 'dc_' || prop.id);
+  if grp = 'tasks' and not exists (select 1 from jsonb_array_elements(cur->'goals') g where g->>'id' = item->>'goal') then
+    item := item || '{"goal": ""}';
+  end if;
+  cur := private.clean_state(jsonb_set(cur, array[grp], (cur->grp) || jsonb_build_array(item)));
+  update public.projects p set state = cur, revision = p.revision + 1, updated_by = uid, updated_at = now()
+   where p.id = prop.project_id returning p.revision into rev;
+  insert into public.project_history (project_id, revision, state, saved_by) values (prop.project_id, rev, cur, uid);
+  delete from public.project_history h where h.project_id = prop.project_id and h.revision <= rev - 50;
+  update public.proposals p set status = 'accepted', decided_by = uid, decided_at = now() where p.id = prop.id;
+  return cur || jsonb_build_object('revision', rev);
+end;
+$$;
+
+-- 제안은 거절, '확인 필요'는 확인함으로 닫는다. 닫은 내용은 다시 올라오지 않는다.
+create or replace function public.close_proposal(p_proposal uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.proposals p
+     set status = case when p.kind = 'conflict' then 'resolved' else 'rejected' end,
+         decided_by = (select auth.uid()), decided_at = now()
+   where p.id = p_proposal and p.status = 'proposed' and private.is_member(p.project_id);
+  if not found then raise exception '이미 처리했거나 찾을 수 없는 제안입니다.'; end if;
+end;
+$$;
+
+-- 아래 네 함수는 수집 기능(discord-sync)만 부른다. 로그인한 사람에게는 권한을 주지 않는다.
+create or replace function public.check_cron_secret(p_secret text) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from private.settings s where s.name = 'cron_secret' and s.value = p_secret);
+$$;
+
+create or replace function public.link_discord(p_id uuid, p_user uuid, p_channel text, p_name text, p_guild text) returns void
+language sql security definer set search_path = '' as $$
+  insert into public.project_discord as d (project_id, channel_id, channel_name, guild_id, linked_by)
+  values (p_id, p_channel, left(p_name, 100), p_guild, p_user)
+  on conflict (project_id) do update set channel_name = excluded.channel_name, guild_id = excluded.guild_id,
+    linked_by = excluded.linked_by, last_error = '',
+    cursor = case when d.channel_id = excluded.channel_id then d.cursor else '' end,
+    last_try = case when d.channel_id = excluded.channel_id then d.last_try end,
+    last_sync = case when d.channel_id = excluded.channel_id then d.last_sync end,
+    syncing_until = case when d.channel_id = excluded.channel_id then d.syncing_until end,
+    channel_id = excluded.channel_id;
+$$;
+
+-- 가져올 차례인 프로젝트를 골라 '가져오는 중'으로 표시한다. 두 번 겹쳐 실행되지 않고, 중간에 멈춰도 4분 뒤 다시 시도한다.
+create or replace function public.sync_begin(p_id uuid default null) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  ids uuid[];
+begin
+  with due as (
+    select d.project_id from public.project_discord d
+     where (d.syncing_until is null or d.syncing_until < now())
+       and case when p_id is null then d.last_try is null or d.last_try < now() - interval '9 minutes'
+                else d.project_id = p_id and (d.last_try is null or d.last_try < now() - interval '20 seconds') end
+     order by d.last_try nulls first limit 5 for update skip locked),
+  claimed as (
+    update public.project_discord d set syncing_until = now() + interval '4 minutes', last_try = now()
+      from due where d.project_id = due.project_id returning d.project_id)
+  select array_agg(c.project_id) into ids from claimed c;
+  return coalesce((select jsonb_agg(jsonb_build_object('project_id', d.project_id, 'channel_id', d.channel_id,
+      'guild_id', d.guild_id, 'cursor', d.cursor, 'state', p.state,
+      'known', coalesce((select jsonb_agg(jsonb_build_object('kind', k.kind, 'title', k.title, 'status', k.status))
+                         from (select * from public.proposals q where q.project_id = d.project_id
+                               order by q.created_at desc limit 200) k), '[]')))
+    from public.project_discord d join public.projects p on p.id = d.project_id where d.project_id = any (ids)), '[]');
+end;
+$$;
+
+create or replace function public.sync_finish(p_id uuid, p_channel text, p_cursor text, p_proposals jsonb, p_error text)
+returns integer
+language plpgsql security definer set search_path = '' as $$
+declare
+  added integer := 0;
+begin
+  -- 가져오는 동안 채널이 바뀌었거나 연결이 풀렸으면 결과를 버린다.
+  update public.project_discord d
+     set syncing_until = null, last_error = left(p_error, 300),
+         cursor = case when p_error = '' then coalesce(nullif(p_cursor, ''), d.cursor) else d.cursor end,
+         last_sync = case when p_error = '' then now() else d.last_sync end
+   where d.project_id = p_id and d.channel_id = p_channel;
+  if not found or p_error <> '' then return 0; end if;
+  insert into public.proposals (project_id, kind, title, title_key, fields, evidence)
+    select p_id, x->>'kind', x->>'title', x->>'title_key', coalesce(x->'fields', '{}'), coalesce(x->'evidence', '[]')
+      from jsonb_array_elements(p_proposals) x
+    on conflict (project_id, kind, title_key) do nothing;
+  get diagnostics added = row_count;
+  return added;
+end;
+$$;
+
 -- 행 단위 권한 -------------------------------------------------------------
 alter table public.profiles enable row level security;
 alter table public.projects enable row level security;
 alter table public.project_members enable row level security;
 alter table public.project_invites enable row level security;
 alter table public.project_history enable row level security;
+alter table public.project_discord enable row level security;
+alter table public.proposals enable row level security;
 
 drop policy if exists "나와 같은 프로젝트 사람 보기" on public.profiles;
 create policy "나와 같은 프로젝트 사람 보기" on public.profiles for select to authenticated
@@ -261,12 +434,19 @@ drop policy if exists "팀장만 초대 보기" on public.project_invites;
 create policy "팀장만 초대 보기" on public.project_invites for select to authenticated using (private.is_owner(project_id));
 drop policy if exists "팀원만 저장본 보기" on public.project_history;
 create policy "팀원만 저장본 보기" on public.project_history for select to authenticated using (private.is_member(project_id));
+drop policy if exists "팀원만 채널 연결 보기" on public.project_discord;
+create policy "팀원만 채널 연결 보기" on public.project_discord for select to authenticated using (private.is_member(project_id));
+drop policy if exists "팀원만 제안 보기" on public.proposals;
+create policy "팀원만 제안 보기" on public.proposals for select to authenticated using (private.is_member(project_id));
 
 -- 기본으로 넓게 열릴 수 있는 권한을 모두 거두고 필요한 것만 준다.
-revoke all on public.profiles, public.projects, public.project_members, public.project_invites, public.project_history
+revoke all on public.profiles, public.projects, public.project_members, public.project_invites, public.project_history,
+  public.project_discord, public.proposals
   from public, anon, authenticated;
-grant select on public.profiles, public.projects, public.project_members, public.project_invites, public.project_history
+grant select on public.profiles, public.projects, public.project_members, public.project_invites, public.project_history,
+  public.project_discord, public.proposals
   to authenticated;
+revoke all on private.settings from public, anon, authenticated;
 grant update (name) on public.profiles to authenticated;
 
 revoke all on all functions in schema private from public, anon, authenticated;
@@ -276,6 +456,15 @@ revoke all on function public.create_project(jsonb), public.save_project(uuid, j
   public.revoke_invite(uuid), public.join_project(text), public.remove_member(uuid, uuid) from public, anon;
 grant execute on function public.create_project(jsonb), public.save_project(uuid, jsonb, integer), public.create_invite(uuid),
   public.revoke_invite(uuid), public.join_project(text), public.remove_member(uuid, uuid) to authenticated;
+
+revoke all on function public.my_discord_access(uuid), public.unlink_discord(uuid), public.accept_proposal(uuid, jsonb),
+  public.close_proposal(uuid) from public, anon;
+grant execute on function public.my_discord_access(uuid), public.unlink_discord(uuid), public.accept_proposal(uuid, jsonb),
+  public.close_proposal(uuid) to authenticated;
+revoke all on function public.check_cron_secret(text), public.link_discord(uuid, uuid, text, text, text),
+  public.sync_begin(uuid), public.sync_finish(uuid, text, text, jsonb, text) from public, anon, authenticated;
+grant execute on function public.check_cron_secret(text), public.link_discord(uuid, uuid, text, text, text),
+  public.sync_begin(uuid), public.sync_finish(uuid, text, text, jsonb, text) to service_role;
 
 commit;
 notify pgrst, 'reload schema';

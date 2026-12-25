@@ -32,7 +32,7 @@ CPU 런타임이면 충분하고, 기본 실행에는 API 키나 추가 패키�
 - JSON 파일 저장, 백업 다운로드·복원, 동시 수정 충돌 감지
 - 내 프로젝트 목록: 여러 프로젝트를 만들고, 프로젝트마다 기간·내 임무·결정 대기를 보고 그 프로젝트의 처음 시작 창으로 들어감. 로그인 전까지는 내 이름을 직접 입력
 - 처음 시작 창: 두 하위 창(대시보드·개인별 임무)의 요약과 입구, Discord 팀 채팅 안내, 지금 확인할 일(기한 지난·차단 작업, 결정 대기)
-- 앱 틀: 상단(휴대폰은 하단) 탭으로 처음 창·대시보드 창·개인별 임무 창 전환. 팀 채팅은 앱에 만들지 않고 Discord로 대체(연결은 이후 단계)
+- 앱 틀: 상단(휴대폰은 하단) 탭으로 처음 창·대시보드 창·개인별 임무 창 전환. 팀 채팅은 앱에 만들지 않고 Discord로 대체
 - 개인별 임무 창: 담당자를 고르면 그 사람의 작업을 지연·차단 / 진행 중 / 예정 / 완료로 나눠 보여 주고, 누르면 편집 창이 열림
 - 설치형 앱(PWA): 서버로 열면 Chrome·Edge의 설치 버튼 또는 휴대폰의 "홈 화면에 추가"로 설치. 화면 파일만 보관하고 데이터는 항상 서버에서 받음(https 또는 localhost에서만 동작)
 
@@ -100,6 +100,7 @@ Colab은 개발·검증 환경이며, 상시 운영 환경은 별도로 결정�
 - `CONTRIBUTING.md`: 공동 개발 방식
 - `dashboard/server.py`: 의존성 없는 저장·검증·접속 인증 서버
 - `dashboard/index.html`: 실제 편집 및 타임라인 탐색 화면
+- `supabase/functions/discord-sync/`: Discord 대화에서 목표·할 일을 찾아 제안함에 넣는 수집 기능([설정 안내](docs/discord-proposals-setup.md))
 - `dashboard/cloud.js`, `dashboard/config.js`: Supabase 저장·Discord 로그인 연결과 공개 연결 정보
 - `dashboard/vendor/supabase.js`: Supabase 공식 브라우저 라이브러리(MIT)
 - `supabase/schema.sql`: 데이터베이스 구조와 접근 권한
