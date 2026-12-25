@@ -1,10 +1,10 @@
 
 'use strict';
-let state,editing=null,busy=false,scale=46,origin,endDay,toastTimer;
+let state,editing=null,busy=false,scale=42,origin,endDay,toastTimer;
 const $=id=>document.getElementById(id), viewport=$('viewport'),world=$('world');
 const DAY=86400000, day=s=>Date.parse(s+'T00:00:00Z')/DAY, iso=n=>new Date(n*DAY).toISOString().slice(0,10);
 const today=()=>{const d=new Date();return day(d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))};
-const colors={'완료':'#218a7a','진행 중':'#366af0','예정':'#71828e','차단':'#a76313'};
+const colors={'완료':'#10b981','진행 중':'#4f46e5','예정':'#94a3b8','차단':'#fb923c'};
 const localMode=location.protocol==='file:';
 // Supabase에 저장하고 Discord로 로그인하는 방식. config.js에 연결 정보가 있을 때만 켜진다.
 const cloud=globalThis.PMCloud,cloudMode=!localMode&&!!cloud&&cloud.enabled;
@@ -44,39 +44,185 @@ async function save(next){if(busy)throw new Error('저장 중입니다. 잠시 �
 // 다른 팀원이 저장한 내용을 화면에 반영한다. 편집 중인 항목이 바뀌었으면 덮어쓰기 전에 알린다.
 function applyRemote(next){const pick=s=>editing&&(editing.kind==='project'?s.project:s[editing.kind].find(x=>x.id===editing.id)),before=JSON.stringify(pick(state)),after=JSON.stringify(pick(next));state=next;render();if(!$('editor').open||!editing||(!editing.id&&editing.kind!=='project')||before===after)return '';return $('error').textContent=after?'다른 팀원이 방금 이 항목을 바꿨습니다. 저장하면 그 내용을 덮어씁니다. 바뀐 내용을 보려면 취소 후 다시 여세요.':'다른 팀원이 방금 이 항목을 삭제했습니다. 저장하면 다시 추가됩니다.'}
 function issues(){return state.tasks.filter(t=>t.status==='차단'||(t.status!=='완료'&&day(t.end)<today()))}
-function render(){const p=state.project;$('projectTitle').textContent=p.title;$('purpose').textContent=p.purpose;$('success').textContent='성공 조건 · '+(p.success||'미작성');$('period').textContent=p.start+' — '+p.end;$('goals').replaceChildren();for(const g of state.goals){const b=el('button','goal',(g.done?'✓ ':'')+g.title);b.onclick=()=>openEditor('goals',g.id);$('goals').append(b)}if(!state.goals.length)$('goals').append(el('span','muted','목표를 추가해 작업과 연결하세요.'));
-const pending=state.decisions.filter(d=>!d.done);$('decisionCount').textContent=pending.length;$('issueCount').textContent=issues().length;$('alerts').replaceChildren();for(const d of pending.slice(0,2)){const b=el('button','notice',d.due+' · '+d.title);b.onclick=()=>openEditor('decisions',d.id);$('alerts').append(b)}draw();renderMissions();renderHome();$('crumb').textContent=p.title}
-function draw(){if(!state)return;const dates=[day(state.project.start),day(state.project.end),...state.tasks.flatMap(t=>[day(t.start),day(t.end)])];origin=Math.min(...dates)-2;endDay=Math.max(...dates)+3;const width=Math.max(viewport.clientWidth,(endDay-origin)*scale+100);world.style.width=width+'px';world.replaceChildren();const ruler=el('div','ruler');world.append(ruler);$('range').textContent=iso(origin)+' — '+iso(endDay);$('zoom').textContent=Math.round(scale/46*100)+'%';
-const tasks=[...state.tasks].sort((a,b)=>a.start.localeCompare(b.start)||a.id.localeCompare(b.id));const lanes=[[],[]],layout=[];tasks.forEach((t,i)=>{const side=i%2,x=50+(day(t.start)-origin)*scale,right=x+Math.max(240,(day(t.end)-day(t.start))*scale);let lane=lanes[side].findIndex(e=>e+18<=x);if(lane<0)lane=lanes[side].length;lanes[side][lane]=right;layout.push({t,side,lane,x})});const upper=Math.max(1,lanes[0].length),axis=90+upper*150,height=axis+Math.max(1,lanes[1].length)*150+90;world.style.height=height+'px';
-for(let d=origin;d<=endDay;d++){const x=50+(d-origin)*scale,major=new Date(d*DAY).getUTCDay()===1;if(scale>=22||major){const g=el('div','grid'+(major?' major':''));g.style.left=x+'px';world.append(g)}if(scale>=70||scale>=28&&(d-origin)%2===0||scale<28&&major){const tick=el('div','tick',iso(d).slice(5).replace('-','.'));tick.style.left=x+'px';ruler.append(tick)}}
-const axisEl=el('div','axis');axisEl.style.top=axis+'px';world.append(axisEl);
-for(const [d,title] of [[day(state.project.start),'시작'],[day(state.project.end),'목표 기한']]){const x=50+(d-origin)*scale,n=el('div','milestone');n.style.left=x-6+'px';n.style.top=axis-5+'px';const label=el('div','milestone-label',title);label.style.left=x-12+'px';label.style.top=axis+15+'px';world.append(n,label)}
-const nx=50+(today()-origin)*scale;if(nx>=0&&nx<width){const n=el('div','today');n.style.left=nx+'px';const label=el('div','today-label','오늘 '+iso(today()).slice(5));label.style.left=nx-26+'px';ruler.append(label);world.append(n)}
-for(const {t,side,lane,x} of layout){const y=side?axis+60+lane*150:axis-145-lane*150,c=colors[t.status],stem=el('div','stem');stem.style.cssText=`left:${x}px;top:${Math.min(axis,side?y:y+106)}px;height:${Math.abs(axis-(side?y:y+106))}px;background:${c}`;const b=el('button','task');b.style.cssText=`left:${x}px;top:${y}px;--task-color:${c}`;b.append(el('span','status',t.status),el('b','',t.title),el('span','meta',t.start.slice(5)+' — '+t.end.slice(5)+' · '+(t.owner||'담당 미정')));if(scale>=35)b.append(el('span','note',t.note||'진행 내용을 작성하세요'));b.onclick=()=>openEditor('tasks',t.id);const dur=el('div','duration');dur.style.cssText=`left:${x}px;top:${y+119}px;width:${Math.max(4,(day(t.end)-day(t.start))*scale)}px;background:${c}`;world.append(stem,b,dur)}
-if(!tasks.length){const e=el('div','empty');e.append(el('h2','','아직 작업이 없습니다.'),el('p','','목표와 프로젝트 제목을 작성하고 첫 작업을 추가하세요. 작업은 시작 날짜에 맞춰 중심선에 연결됩니다.'));world.append(e)}}
+function render(){const p=state.project;$('projectTitle').textContent=p.title;$('purpose').textContent=p.purpose;$('success').textContent='성공 조건 · '+(p.success||'미작성');$('period').textContent=p.start+' ~ '+p.end+' · 작업 '+state.tasks.length+'개 중 '+state.tasks.filter(t=>t.status==='완료').length+'개 완료';$('goals').replaceChildren();for(const g of state.goals){const mine=state.tasks.filter(t=>t.goal===g.id),done=mine.filter(t=>t.status==='완료').length,b=el('button','goal g'+goalTone(g.id),(g.done?'✓ ':'')+g.title),line=el('span','between muted'),bar=el('span','bar'),fill=el('i');fill.style.width=(g.done?100:mine.length?done/mine.length*100:0)+'%';bar.style.display='block';bar.append(fill);line.append(el('span','',md(g.due)+' 마감'),el('span','',mine.length+'개 중 '+done+'개 완료'));b.append(bar,line);b.onclick=()=>openDetail('goals',g.id);$('goals').append(b)}if(!state.goals.length)$('goals').append(el('span','muted','목표를 추가해 작업과 연결하세요.'));
+const pending=state.decisions.filter(d=>!d.done);$('decisionCount').textContent=pending.length;$('issueCount').textContent=issues().length;renderInfo();renderDetail();renderMissions();draw();renderHome();$('crumb').textContent=p.title}
+// 세로 타임라인: 날짜는 위에서 아래로 흐르고, 카드의 윗변이 시작일, 아랫변이 종료일이다.
+// 목표마다 중심 줄기의 왼쪽과 오른쪽을 번갈아 쓰고, 날짜가 겹치는 작업은 바깥 줄로 보낸다.
+const BASE_SCALE=42,TOP=26,CARD_MIN=34;
+const stacked=()=>globalThis.innerWidth<860;
+const md=s=>Number(s.slice(5,7))+'/'+Number(s.slice(8,10));
+const span=t=>t.start===t.end?md(t.start):md(t.start)+'~'+md(t.end);
+const isLate=t=>t.status!=='완료'&&day(t.end)<today();
+function look(t){if(t.status==='차단')return {cls:'st-block',icon:'■',label:'차단'};if(isLate(t))return {cls:'st-late',icon:'⚠',label:'기한 지남'};return {'완료':{cls:'st-done',icon:'✓',label:'완료'},'진행 중':{cls:'st-doing',icon:'●',label:'진행 중'},'예정':{cls:'st-todo',icon:'○',label:'예정'}}[t.status]}
+function svgEl(tag,attrs){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n}
+// 화면 폭과 무관하게 작업의 쪽(왼쪽 0·오른쪽 1), 줄, 세로 위치를 정한다.
+function arrange(tasks,goals,yOf){
+  // 앞뒤로 이어진 작업을 먼저 놓아, 새 작업이 끼어들어도 이어진 줄이 흩어지지 않게 한다.
+  const linked=new Set(tasks.filter(t=>tasks.some(x=>x.id===t.predecessor)).flatMap(t=>[t.id,t.predecessor]));
+  const sorted=[...tasks].sort((a,b)=>linked.has(b.id)-linked.has(a.id)||a.start.localeCompare(b.start)||a.end.localeCompare(b.end)||a.id.localeCompare(b.id));
+  const groups=[...goals.map(g=>g.id),''].filter(id=>sorted.some(t=>(t.goal||'')===id)),lanes=[[],[]],spots=new Map();
+  const free=(side,lane,y,b)=>!(lanes[side][lane]||[]).some(r=>y<r.b&&b>r.y);
+  const first=(side,y,b)=>{let lane=0;while(!free(side,lane,y,b))lane++;return lane};
+  for(const t of sorted){
+    const y=yOf(day(t.start)),b=y+Math.max(CARD_MIN,(day(t.end)-day(t.start)+1)*scale-4),before=spots.get(t.predecessor);
+    let side=groups.indexOf(t.goal||'')%2;
+    // 목표가 하나뿐이면 한쪽으로 몰리지 않게 빈 쪽을 쓴다.
+    if(groups.length<2)side=before&&free(before.side,before.lane,y,b)?before.side:first(0,y,b)<=first(1,y,b)?0:1;
+    const lane=before&&before.side===side&&free(side,before.lane,y,b)?before.lane:first(side,y,b);
+    (lanes[side][lane]??=[]).push({y,b});spots.set(t.id,{t,side,lane,y,b});
+  }
+  return {spots,groups,lanes:lanes.map(l=>l.length)};
+}
+function linkPath(a,b){ // 앞 작업 a에서 다음 작업 b로 가는 화살표
+  const ax=a.x+a.w/2,bx=b.x+b.w/2;
+  if(b.y<a.b-1){const right=b.x>a.x,x1=right?a.x+a.w:a.x,x2=right?b.x:b.x+b.w,y1=a.b-12,y2=b.y+16,m=(x1+x2)/2;return `M${x1} ${y1}C${m} ${y1} ${m} ${y2} ${x2} ${y2}`}
+  if(a.side===b.side&&a.x!==b.x){const x2=a.x<b.x?b.x:b.x+b.w,y2=b.y+Math.min(20,(b.b-b.y)/2);return `M${ax} ${a.b}C${ax} ${y2} ${ax} ${y2} ${x2} ${y2}`}
+  const m=(a.b+b.y)/2;return `M${ax} ${a.b}C${ax} ${m} ${bx} ${m} ${bx} ${b.y}`;
+}
+function drawTimeline(vp,box,sides,tasks,dim=new Set()){
+  if(!state||!vp.clientWidth)return;
+  const p=state.project,dates=[day(p.start),day(p.end),...tasks.flatMap(t=>[day(t.start),day(t.end)])],lo=Math.min(...dates),hi=Math.max(...dates);
+  const pins=[...state.goals.map((g,i)=>({kind:'goals',id:g.id,at:day(g.due),title:(g.done?'✓ ':'🎯 ')+g.title+' '+md(g.due),cls:g.done?'done':'p'+i%5})),...state.decisions.filter(d=>!d.done).map(d=>({kind:'decisions',id:d.id,at:day(d.due),title:'? '+d.title+' '+md(d.due),cls:'dec'})),{kind:'project',at:day(p.end),title:'프로젝트 종료 '+md(p.end),cls:'end'}].filter(n=>n.at>=lo-1&&n.at<=hi+31);
+  origin=lo-1;endDay=Math.max(hi,...pins.map(n=>n.at))+2;
+  const y0=origin,yOf=d=>TOP+(d-y0)*scale,height=yOf(endDay)+TOP,W=vp.clientWidth,narrow=W<600;
+  const {spots,groups,lanes:[L,R]}=arrange(tasks,state.goals,yOf);
+  const dateW=narrow?38:80,gap=narrow?6:26,stem=narrow?14:46,edge=narrow?6:22,inner=Math.max(0,L-1)+Math.max(0,R-1);
+  const room=W-dateW-stem*2-gap*inner-edge,card=Math.min(270,Math.max(narrow?88:150,Math.floor(room/Math.max(1,L+R)))),spare=Math.max(0,room-card*(L+R)),width=Math.max(W,W-room+card*(L+R));
+  const axis=dateW+spare/2+L*card+Math.max(0,L-1)*gap+stem;
+  for(const s of spots.values()){s.w=card;s.x=s.side?axis+stem+s.lane*(card+gap):axis-stem-card-s.lane*(card+gap)}
+  box.replaceChildren();box.classList.toggle('narrow',narrow);box.style.width=width+'px';box.style.height=height+'px';
+  const ruler=el('div','ruler');ruler.style.width=dateW+'px';box.append(ruler);
+  const step=[1,3,7,14,28,91,364].find(n=>n*scale>=48)||364,ny=yOf(today())+scale/2,showToday=today()>=origin&&today()<=endDay;
+  for(let d=origin,last=-99;d<=endDay;d++){
+    const date=iso(d),month=date.endsWith('-01')&&scale*28>=30;if((d-origin)%step&&!month)continue;
+    const y=yOf(d),line=el('div','grid'+(month?' major':''));line.style.top=y+'px';box.append(line);
+    if(y-last<16||showToday&&Math.abs(y+8-ny)<15)continue;last=y;
+    const tick=el('div','tick'+(month?' major':''),step>=364?date.slice(0,7):md(date));tick.style.top=y+'px';ruler.append(tick);
+  }
+  if(showToday){const n=el('div','today');n.style.top=ny+'px';const label=el('div','today-label',narrow?'오늘':'오늘 '+md(iso(today())));label.style.top=ny+'px';ruler.append(label);box.append(n)}
+  const trunk=el('div','axis');trunk.style.cssText=`left:${axis-6}px;top:14px;height:${height-28}px`;box.append(trunk);
+  const svg=svgEl('svg',{class:'lines',width,height,'aria-hidden':'true'}),defs=svgEl('defs',{});
+  for(const [id,color] of [['ok','#4f46e5'],['bad','#e11d48']]){const m=svgEl('marker',{id:box.id+id,markerWidth:8,markerHeight:8,refX:7,refY:3,orient:'auto'});m.append(svgEl('path',{d:'M0 0V6L7 3z',fill:color}));defs.append(m)}
+  svg.append(defs);
+  for(const s of spots.values()){const y=(s.y+s.b)/2;svg.append(svgEl('line',{x1:axis,y1:y,x2:s.side?s.x:s.x+s.w,y2:y,stroke:s.side?'#bae6fd':'#c7d2fe','stroke-width':1.5,'stroke-dasharray':'3 3'}))}
+  for(const s of spots.values()){const from=spots.get(s.t.predecessor);if(!from)continue;const bad=from.t.status==='차단'||isLate(from.t);svg.append(svgEl('path',{d:linkPath(from,s),fill:'none',stroke:bad?'#e11d48':'#6366f1','stroke-width':1.8,'marker-end':`url(#${box.id}${bad?'bad':'ok'})`}))}
+  box.append(svg);
+  for(const {t,x,y,b,w} of spots.values()){
+    const v=look(t),h=b-y,n=el('button','task '+v.cls+(h<54?' tight':h<92?' short':'')+(dim.has(t.id)?' dim':'')+(detail&&detail.id===t.id?' sel':''));
+    n.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;n.title=`${t.title} (${v.label}, ${t.owner||'담당 미정'}, ${span(t)})`;
+    n.append(el('b','',v.icon+' '+t.title));if(h>=54)n.append(el('span','meta',(t.owner||'담당 미정')+' · '+span(t)));if(h>=110&&t.note&&!narrow)n.append(el('span','note',t.note));
+    n.onclick=()=>openDetail('tasks',t.id);box.append(n);
+  }
+  // 마감과 결정 표시는 카드와 겹치지 않는 쪽에 놓고, 자리가 없으면 줄기 위에 아이콘만 둔다.
+  const taken=[...spots.values()].map(s=>({x:s.x,w:s.w,y:s.y,b:s.b}));
+  for(const pin of pins){
+    const y=yOf(pin.at)+scale/2,want=Math.min(200,24+[...pin.title].length*9.5),own=groups.indexOf(pin.id)%2===1?1:0;
+    const fits=side=>{const x=side?axis+10:axis-10-want;return x>=dateW&&x+want<=width&&!taken.some(r=>x<r.x+r.w+4&&x+want>r.x-4&&y-11<r.b&&y+11>r.y)?x:null};
+    let x=fits(own),w=want;if(x===null)x=fits(1-own);const small=x===null;if(small){w=24;x=axis-12;if(pin.kind==='project'||taken.some(r=>r.icon&&Math.abs(r.y+11-y)<20))continue}
+    taken.push({x,w,y:y-11,b:y+11,icon:small});
+    const n=el('button','pin '+pin.cls+(small?' icon':''),small?[...pin.title][0]:pin.title);n.style.cssText=`left:${x}px;top:${y}px;max-width:${w}px`;n.title=pin.title;n.onclick=()=>pin.kind==='project'?openEditor('project'):openDetail(pin.kind,pin.id);box.append(n);
+  }
+  if(!tasks.length){const e=el('div','empty');e.append(el('h2','','아직 작업이 없습니다.'),el('p','',vp===viewport?'작업 추가를 누르면 시작일부터 종료일까지의 길이로 여기에 놓입니다.':'담당자로 지정된 작업이 생기면 여기에 보입니다.'));box.append(e)}
+  const name=id=>id?state.goals.find(g=>g.id===id).title:'목표 없음';sides.replaceChildren();
+  if(groups.length>1)for(const side of [0,1]){const n=el('span','',side?'오른쪽 ':'왼쪽 ');groups.forEach((id,i)=>{if(i%2===side)n.append(el('b','g'+goalTone(id),(i>1?', ':'')+name(id)))});sides.append(n)}else sides.append(el('span','',groups.length&&groups[0]?name(groups[0]):'날짜는 위에서 아래로 흐릅니다'));
+}
+const goalTone=id=>{const i=state.goals.findIndex(g=>g.id===id);return i<0?5:i%5};
+function draw(){if(!state)return;$('zoom').textContent=Math.round(scale/BASE_SCALE*100)+'%';drawTimeline(viewport,world,$('sides'),state.tasks);const {tasks,dim}=missionTasks();if(currentView()==='missions')drawTimeline($('mViewport'),$('mWorld'),$('mSides'),tasks,dim)}
+// 상세 정보: 넓은 화면에서는 왼쪽 정보 구역에, 휴대폰에서는 화면 전체에 열린다. 기록은 내용(note)에 날짜와 이름을 붙여 쌓는다.
+let detail=null;
+const patch=(kind,id,change)=>{const next=structuredClone(state),item=next[kind].find(x=>x.id===id);if(!item)throw new Error('이미 삭제된 항목입니다.');Object.assign(item,change);return save(next)};
+async function change(kind,id,values,message){try{await patch(kind,id,values);toast(message)}catch(e){toast(e.message)}}
+function withRecord(note,text){const who=me(),line='['+md(iso(today()))+(who?' '+who:'')+'] '+text.trim(),all=[note,line].filter(Boolean).join('\n');if(all.length>3000)throw new Error('기록은 항목마다 3,000자까지 쌓을 수 있습니다. 수정하기에서 오래된 내용을 줄여 주세요.');return all}
+// 이 작업 뒤에 이어진 작업을 끝까지 찾는다.
+function followers(id){const found=[],queue=[id];while(queue.length){const now=queue.shift();for(const t of state.tasks)if(t.predecessor===now&&!found.includes(t)){found.push(t);queue.push(t.id)}}return found}
+function openDetail(kind,id){if(!['dashboard','missions'].includes(currentView()))return openEditor(kind,id);detail={kind,id};renderDetail();draw();$('detail').scrollTop=0;const host=$(currentView()==='missions'?'missionInfo':'dashInfo');if(!stacked())host.scrollTop=0;$('detail').querySelector('button')?.focus({preventScroll:true})}
+function closeDetail(){if(!detail)return;detail=null;renderDetail();draw()}
+function noteBox(text){const box=el('div','record');for(const part of text.split(/(https:\/\/discord\.com\/\S+)/)){if(/^https:\/\/discord\.com\//.test(part)){const a=el('a','','Discord 대화 보기');a.href=part;a.target='_blank';a.rel='noopener';box.append(a)}else if(part)box.append(document.createTextNode(part))}return box}
+function renderDetail(){
+  const box=$('detail'),view=currentView();if(!box)return;
+  const item=detail&&state&&['dashboard','missions'].includes(view)&&state[detail.kind].find(x=>x.id===detail.id);
+  if(!item)detail=null;
+  const host=$(view==='missions'?'missionInfo':'dashInfo');for(const id of ['dashInfo','missionInfo'])$(id).classList.toggle('has-detail',!!item&&$(id)===host);
+  box.classList.toggle('hidden',!item);if(!item)return box.replaceChildren();
+  // 다른 팀원의 저장으로 다시 그려도 쓰던 기록은 남긴다.
+  const typing=$('recordText'),draft=typing&&box.dataset.item===item.id?typing.value:'',focused=typing&&document.activeElement===typing;box.dataset.item=item.id;
+  if(box.parentNode!==host)host.append(box);
+  const {kind,id}=detail,back=el('button','link','← 전체 정보로');back.onclick=closeDetail;back.style.justifySelf='start';
+  const head=el('div'),facts=el('dl','facts'),fact=(name,...value)=>{const d=el('div'),dd=el('dd');dd.append(...value);d.append(el('dt','',name),dd);facts.append(d)};
+  const jump=(k,x)=>{const b=el('button','link',x.title);b.onclick=()=>openDetail(k,x.id);return b},section=(name,...nodes)=>{const s=el('section');s.append(el('h2','',name),...nodes);return s};
+  const parts=[back,head,facts];
+  if(kind==='tasks'){
+    const v=look(item),pred=state.tasks.find(t=>t.id===item.predecessor),next=state.tasks.filter(t=>t.predecessor===id),goal=state.goals.find(g=>g.id===item.goal);
+    head.append(el('span','badge '+v.cls,v.icon+' '+v.label),el('h1','',item.title));
+    fact('담당자',item.owner||'담당 미정');fact('기간',span(item)+' ('+(day(item.end)-day(item.start)+1)+'일)');
+    fact('앞 작업',pred?jump('tasks',pred):'없음');fact('다음 작업',...(next.length?next.map(t=>jump('tasks',t)):['없음']));if(goal)fact('목표',jump('goals',goal));
+    const seg=el('div','segments');for(const name of Object.keys(colors)){const b=el('button','',name);b.setAttribute('aria-pressed',item.status===name?'true':'false');b.onclick=()=>item.status===name||change('tasks',id,{status:name},'상태를 ‘'+name+'’(으)로 바꿨습니다.');seg.append(b)}
+    parts.push(section('상태',seg));
+    const after=item.status==='완료'?[]:followers(id);
+    if(after.length){const list=el('div');for(const t of after){const b=el('button','line');b.append(el('span','',t.title),el('span','muted',(t.owner||'담당 미정')+' · '+span(t)));b.onclick=()=>openDetail('tasks',t.id);list.append(b)}parts.push(section((isLate(item)?(today()-day(item.end))+'일 지났습니다. ':'')+'늦어지면 함께 밀릴 수 있는 일 '+after.length+'개',list))}
+  }else if(kind==='goals'){
+    const mine=state.tasks.filter(t=>t.goal===id),done=mine.filter(t=>t.status==='완료').length;
+    head.append(el('span','badge '+(item.done?'st-done':'st-doing'),item.done?'✓ 달성':'🎯 목표'),el('h1','',item.title));fact('마감',item.due);fact('진행',mine.length+'개 중 '+done+'개 완료');
+    const list=el('div');for(const t of mine){const b=el('button','line');b.append(el('span','',look(t).icon+' '+t.title),el('span','muted',(t.owner||'담당 미정')+' · '+span(t)));b.onclick=()=>openDetail('tasks',t.id);list.append(b)}if(!mine.length)list.append(el('p','muted','이 목표에 연결된 작업이 없습니다.'));
+    parts.push(section('연결된 작업',list));const b=el('button','',item.done?'다시 진행 중으로':'목표 달성으로 표시');b.onclick=()=>change('goals',id,{done:!item.done},item.done?'다시 진행 중으로 바꿨습니다.':'목표를 달성으로 표시했습니다.');parts.push(b);
+  }else{
+    head.append(el('span','badge '+(item.done?'st-done':'st-dec'),item.done?'✓ 결정 완료':'? 결정 대기'),el('h1','',item.title));fact('기한',item.due);fact('남은 날',item.done?'—':day(item.due)<today()?(today()-day(item.due))+'일 지남':day(item.due)===today()?'오늘까지':(day(item.due)-today())+'일');
+  }
+  const deciding=kind==='decisions'&&!item.done,input=el('textarea');input.id='recordText';input.value=draft;input.placeholder=deciding?'예: 실내에서 촬영한다. 날씨가 춥기 때문':'예: 후보 두 곡으로 좁혔음';
+  const label=el('label','',deciding?'무엇으로 정했나요?':'기록 남기기');label.append(input);
+  const add=el('button',deciding?'primary':'',deciding?'결정 완료':'기록 추가');
+  add.onclick=async()=>{const text=input.value.trim();if(!text){toast(deciding?'정한 내용을 적어 주세요.':'기록할 내용을 적어 주세요.');return}add.disabled=true;
+    try{const values={note:withRecord(item.note,(deciding?'결정: ':'')+text)};if(deciding)values.done=true;input.value='';try{await patch(kind,id,values)}catch(e){const now=$('recordText');if(now)now.value=text;throw e}toast(deciding?'결정을 기록했습니다.':'기록을 남겼습니다.')}catch(e){toast(e.message)}finally{add.disabled=false}};
+  parts.push(section(kind==='decisions'?'배경과 결정 기록':'내용과 기록',item.note?noteBox(item.note):el('p','muted','아직 기록이 없습니다.'),label,add));add.style.marginTop='8px';
+  const edit=el('button','','수정하기');edit.onclick=()=>openEditor(kind,id);const foot=el('div','row');foot.append(edit);parts.push(foot);
+  box.replaceChildren(...parts);if(focused)input.focus({preventScroll:true});
+}
+// 대시보드 왼쪽 정보: 목표 진행, 먼저 확인할 것, 지금 하는 일
+function renderInfo(){
+  const pending=state.decisions.filter(d=>!d.done).sort((a,b)=>a.due.localeCompare(b.due)),late=issues().sort((a,b)=>a.end.localeCompare(b.end));
+  $('alerts').replaceChildren();
+  const alert=(cls,title,line,open)=>{const b=el('button','alert '+cls);b.append(el('b','',title),...line.filter(Boolean).map(s=>el('span','',s)));b.onclick=open;$('alerts').append(b)};
+  for(const t of late.slice(0,3)){const v=look(t),after=followers(t.id).filter(x=>x.status!=='완료');alert(v.cls,v.icon+' '+t.title,[(t.owner||'담당 미정')+' · '+md(t.end)+'까지'+(isLate(t)?' ('+(today()-day(t.end))+'일 지남)':''),after.length&&'함께 밀릴 수 있는 일: '+after.slice(0,2).map(x=>x.title).join(', ')+(after.length>2?' 외 '+(after.length-2)+'개':'')],()=>{focusTask(t.id);openDetail('tasks',t.id)})}
+  for(const d of pending.slice(0,3))alert('st-dec','? '+d.title,[md(d.due)+'까지 결정'+(day(d.due)<today()?' ('+(today()-day(d.due))+'일 지남)':'')],()=>openDetail('decisions',d.id));
+  if(!late.length&&!pending.length)$('alerts').append(el('p','muted','늦은 일과 결정할 것이 없습니다.'));
+  const doing=state.tasks.filter(t=>t.status==='진행 중'&&!isLate(t)).sort((a,b)=>a.end.localeCompare(b.end));$('doingList').replaceChildren();
+  for(const t of doing.slice(0,6)){const b=el('button','line');b.append(el('span','',t.title),el('span','muted',(t.owner||'담당 미정')+' · '+md(t.end)+'까지'));b.onclick=()=>{focusTask(t.id);openDetail('tasks',t.id)};$('doingList').append(b)}
+  if(!doing.length)$('doingList').append(el('p','muted','진행 중인 작업이 없습니다.'));
+  $('lateChip').textContent='⚠ 늦음·차단 '+late.length;$('decChip').textContent='? 결정 대기 '+pending.length;$('todayChip').textContent='오늘 '+md(iso(today()));$('lateChip').classList.toggle('hidden',!late.length);$('decChip').classList.toggle('hidden',!pending.length);
+}
 function field(name,title,value,type='text',options=[]){const label=el('label','',title);let input;if(type==='textarea')input=el('textarea');else if(type==='select'){input=el('select');for(const [v,t]of options){const o=el('option','',t);o.value=v;input.append(o)}}else{input=el('input');input.type=type}input.name=name;input.value=value??'';if(name==='title')input.required=true;if(type==='date')input.required=true;if(type==='checkbox')input.checked=!!value;label.append(input);return label}
 function openEditor(kind,id){if(!state)return;const item=kind==='project'?state.project:state[kind].find(x=>x.id===id)||{};editing={kind,id};$('listing').close();$('error').textContent='';$('formTitle').textContent={project:'프로젝트 편집',goals:'목표',tasks:'작업',decisions:'결정 요청'}[kind]+(kind==='project'?'':id?' 편집':' 추가');const f=$('fields');f.replaceChildren();f.append(field('title','제목',item.title));if(kind==='project'){f.append(field('purpose','목적',item.purpose,'textarea'),field('success','성공 조건',item.success,'textarea'))}if(kind==='project'||kind==='tasks'){f.append(field('start','시작일',item.start||iso(today()),'date'),field('end','종료일',item.end||iso(today()+3),'date'))}else f.append(field('due','기한',item.due||iso(today()+7),'date'),field('done','완료 / 결정 완료',item.done,'checkbox'));
 if(kind==='tasks'){const owner=field('owner','담당자',item.owner);if(cloudMode)owner.children[0].setAttribute('list','teamNames');f.append(owner,field('status','상태',item.status||'예정','select',Object.keys(colors).map(v=>[v,v])),field('predecessor','선행 작업 (완료 후 시작)',item.predecessor,'select',[['','없음'],...state.tasks.filter(t=>t.id!==id).map(t=>[t.id,t.title])]),field('goal','연결 목표',item.goal,'select',[['','없음'],...state.goals.map(g=>[g.id,g.title])]));const pred=state.tasks.find(t=>t.id===item.predecessor);if(pred)f.append(el('p','detail-info','선행 작업 종료: '+pred.end+' · '+pred.title))}if(kind!=='project')f.append(field('note',kind==='decisions'?'배경·선택지·관련 의견':'내용·진행 상황',item.note,'textarea'));$('remove').classList.toggle('hidden',!id||kind==='project');$('editor').showModal()}
 $('form').onsubmit=async e=>{e.preventDefault();const next=structuredClone(state),data=Object.fromEntries(new FormData(e.target));for(const name of ['done'])if(e.target.elements[name])data[name]=e.target.elements[name].checked;const {kind,id}=editing;if(kind==='project')next.project=data;else{data.id=id||crypto.randomUUID();const i=next[kind].findIndex(x=>x.id===id);if(i<0)next[kind].push(data);else next[kind][i]=data}try{await save(next);$('editor').close();toast('저장했습니다.')}catch(err){$('error').textContent=err.message}};
 $('remove').onclick=async()=>{const {kind,id}=editing;if(!confirm('이 항목을 삭제할까요? 연결된 목표·선행 작업 참조도 해제됩니다.'))return;const next=structuredClone(state);next[kind]=next[kind].filter(x=>x.id!==id);for(const t of next.tasks){if(kind==='goals'&&t.goal===id)t.goal='';if(kind==='tasks'&&t.predecessor===id)t.predecessor=''}try{await save(next);$('editor').close()}catch(e){$('error').textContent=e.message}};
-function listing(title,items,kind){$('listTitle').textContent=title;$('listItems').replaceChildren();for(const t of items){const row=el('div','list-item');const b=el('button','',t.title+' · '+(t.due||t.end));b.onclick=()=>{if(kind==='tasks')focusTask(t.id);openEditor(kind,t.id)};row.append(b);$('listItems').append(row)}if(!items.length)$('listItems').append(el('p','muted','해당 항목이 없습니다.'));$('listing').showModal()}
-function focusTask(id){const t=state.tasks.find(t=>t.id===id);if(t)viewport.scrollLeft=Math.max(0,50+(day(t.start)-origin)*scale-120)}
-function zoom(factor,anchor=viewport.clientWidth/2){const dateAt=origin+(viewport.scrollLeft+anchor-50)/scale;scale=Math.max(3,Math.min(220,scale*factor));draw();viewport.scrollLeft=50+(dateAt-origin)*scale-anchor}
-$('zoomIn').onclick=()=>zoom(1.4);$('zoomOut').onclick=()=>zoom(1/1.4);$('fit').onclick=()=>{if(!state)return;scale=Math.max(3,Math.min(150,(viewport.clientWidth-120)/(endDay-origin)));draw();viewport.scrollLeft=0};$('today').onclick=()=>viewport.scrollLeft=Math.max(0,50+(today()-origin)*scale-viewport.clientWidth/2);
-viewport.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoom(e.deltaY<0?1.12:1/1.12,e.clientX-viewport.getBoundingClientRect().left)}},{passive:false});let drag=null;viewport.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('button'))return;drag={x:e.clientX,y:e.clientY,left:viewport.scrollLeft,top:viewport.scrollTop};viewport.setPointerCapture(e.pointerId);viewport.classList.add('dragging')});viewport.addEventListener('pointermove',e=>{if(drag){viewport.scrollLeft=drag.left+drag.x-e.clientX;viewport.scrollTop=drag.top+drag.y-e.clientY}});for(const event of ['pointerup','pointercancel'])viewport.addEventListener(event,()=>{drag=null;viewport.classList.remove('dragging')});
-$('editProject').onclick=()=>openEditor('project');$('addGoal').onclick=()=>openEditor('goals');$('addTask').onclick=()=>openEditor('tasks');$('addDecision').onclick=()=>openEditor('decisions');$('cancel').onclick=()=>$('editor').close();$('closeList').onclick=()=>$('listing').close();$('openDecisions').onclick=()=>listing('결정 요청',state.decisions,'decisions');$('showIssues').onclick=()=>listing('지연·차단 작업',issues(),'tasks');$('reload').onclick=load;
+function listing(title,items,kind){$('listTitle').textContent=title;$('listItems').replaceChildren();for(const t of items){const row=el('div','list-item');const b=el('button','',(t.done?'✓ ':'')+t.title+' · '+(t.due||t.end));b.onclick=()=>{$('listing').close();if(kind==='tasks')focusTask(t.id);openDetail(kind,t.id)};row.append(b);$('listItems').append(row)}if(!items.length)$('listItems').append(el('p','muted','해당 항목이 없습니다.'));$('listing').showModal()}
+// 넓은 화면은 타임라인 안에서, 휴대폰은 화면 전체가 스크롤된다.
+const activeTimeline=()=>currentView()==='missions'?$('mViewport'):viewport;
+const topOffset=vp=>vp.getBoundingClientRect().top-(document.querySelector('header').offsetHeight+50);
+function showDay(d,share=.35){const vp=activeTimeline(),y=TOP+(d-origin)*scale;if(stacked())globalThis.scrollTo({top:Math.max(0,globalThis.scrollY+topOffset(vp)+y-globalThis.innerHeight*share/2)});else vp.scrollTop=Math.max(0,y-vp.clientHeight*share)}
+function focusTask(id){const t=state.tasks.find(t=>t.id===id);if(t&&!stacked())showDay(day(t.start),.15)}
+function zoom(factor,anchor){const vp=activeTimeline(),phone=stacked(),at=phone?globalThis.innerHeight*.3-topOffset(vp):vp.scrollTop+(anchor??=vp.clientHeight*.35),dateAt=origin+(at-TOP)/scale;scale=Math.max(3,Math.min(220,scale*factor));draw();const y=TOP+(dateAt-origin)*scale;if(phone){if(at>0)globalThis.scrollBy(0,y-at)}else vp.scrollTop=y-anchor}
+$('zoomIn').onclick=$('mZoomIn').onclick=()=>zoom(1.4);$('zoomOut').onclick=$('mZoomOut').onclick=()=>zoom(1/1.4);$('today').onclick=$('mToday').onclick=()=>state&&showDay(today());
+$('fit').onclick=()=>{if(!state)return;const h=stacked()?globalThis.innerHeight-220:viewport.clientHeight;scale=Math.max(3,Math.min(150,(h-TOP*2)/(endDay-origin)));draw();showDay(origin,0)};
+for(const vp of [viewport,$('mViewport')]){let drag=null;vp.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoom(e.deltaY<0?1.12:1/1.12,e.clientY-vp.getBoundingClientRect().top)}},{passive:false});
+vp.addEventListener('pointerdown',e=>{if(e.button!==0||e.pointerType!=='mouse'||e.target.closest('button'))return;drag={x:e.clientX,y:e.clientY,left:vp.scrollLeft,top:vp.scrollTop};vp.setPointerCapture(e.pointerId);vp.classList.add('dragging')});vp.addEventListener('pointermove',e=>{if(drag){vp.scrollLeft=drag.left+drag.x-e.clientX;vp.scrollTop=drag.top+drag.y-e.clientY}});for(const event of ['pointerup','pointercancel'])vp.addEventListener(event,()=>{drag=null;vp.classList.remove('dragging')})}
+if(typeof globalThis.addEventListener==='function'){let width=globalThis.innerWidth;globalThis.addEventListener('resize',()=>{measureHead();if(width!==globalThis.innerWidth){width=globalThis.innerWidth;draw()}});globalThis.addEventListener('keydown',e=>{if(e.key==='Escape'&&detail&&!document.querySelector('dialog[open]'))closeDetail()})}
+function measureHead(){document.documentElement?.style.setProperty('--head',document.querySelector('header').offsetHeight+'px')}
+$('lateChip').onclick=()=>listing('늦음·차단 작업',issues(),'tasks');$('decChip').onclick=()=>$('openDecisions').onclick();
+$('editProject').onclick=()=>openEditor('project');$('addGoal').onclick=()=>openEditor('goals');$('addTask').onclick=()=>openEditor('tasks');$('addDecision').onclick=()=>openEditor('decisions');$('cancel').onclick=()=>$('editor').close();$('closeList').onclick=()=>$('listing').close();$('openDecisions').onclick=()=>listing('결정 요청',[...state.decisions].sort((a,b)=>a.done-b.done||a.due.localeCompare(b.due)),'decisions');$('showIssues').onclick=()=>listing('늦음·차단 작업',issues(),'tasks');$('reload').onclick=load;
 $('export').onclick=()=>{if(!state){toast('먼저 대시보드를 불러와주세요.');return}if(!localMode&&!cloudMode){location.href=new URL('projects/'+encodeURIComponent(projectId)+'/export',api).href;return}const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'})),link=el('a');link.href=url;link.download='project-backup.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};$('import').onclick=()=>$('file').click();$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>2_000_000)throw new Error('2MB 이하의 백업 파일을 선택하세요.');const next=JSON.parse(await f.text());if(!confirm('현재 내용을 백업 파일의 내용으로 교체할까요? 필요하면 먼저 백업 저장을 누르세요.'))return;await save(next);toast('백업을 불러왔습니다.')}catch(err){toast(err.message)}finally{e.target.value=''}};
-if(localMode){document.querySelector('footer span:last-child').textContent='브라우저에 저장 · 백업 파일로 코랩에 옮기기';}
+if(localMode){$('storageNote').textContent='브라우저에 저장 · 백업 파일로 코랩에 옮기기';}
 // 앱 틀: 내 프로젝트 목록 → 프로젝트별 처음 시작 창 → 하위 창(대시보드·개인별 임무).
 // 팀 채팅은 앱 밖 Discord에서 한다. 로그인 전까지는 '내 이름'을 직접 고른다.
 let projects=[],projectId=null;
 const VIEWS={login:'loginView',projects:'projectsView',home:'homeView',dashboard:'dashboardView',missions:'missionView'},meKey='pm-system-me:'+location.pathname;
 function parseHash(){const [a,b]=(location.hash||'').replace('#','').split('/');if(a==='join'&&b)return {pid:null,view:'projects',invite:decodeURIComponent(b)};if(!a||a==='projects')return {pid:null,view:'projects'};return {pid:decodeURIComponent(a),view:b&&!['projects','login'].includes(b)&&Object.hasOwn(VIEWS,b)?b:'home'}}
 function currentView(){return parseHash().view}
-function showView(v){for(const [name,id] of Object.entries(VIEWS))$(id).classList.toggle('hidden',name!==v);$('dashboardActions').classList.toggle('hidden',v!=='dashboard');$('projectTabs').classList.toggle('hidden',v==='projects'||v==='login');$('backToProjects').classList.toggle('hidden',v==='projects'||v==='login');$('account').classList.toggle('hidden',!cloudMode||v==='login');$('chatLink').classList.toggle('hidden',cloudMode);$('crumb').textContent=v==='projects'||!state?'':state.project.title;for(const t of document.querySelectorAll('.tab'))t.setAttribute('aria-current',t.dataset.view===v?'page':'false');if(v==='login')return;if(v==='projects')renderProjects();else if(!state)return;else if(v==='dashboard')draw();else if(v==='missions')renderMissions();else renderHome()}
-function go(v,pid=projectId){location.hash=v==='projects'?'projects':encodeURIComponent(pid)+'/'+v;return route()}
+function showView(v){for(const [name,id] of Object.entries(VIEWS))$(id).classList.toggle('hidden',name!==v);$('headChips').classList.toggle('hidden',v==='projects'||v==='login'||!state);document.querySelector('header').classList.toggle('hidden',v==='login');document.body.classList.toggle('in-project',v!=='projects'&&v!=='login');$('projectTabs').classList.toggle('hidden',v==='projects'||v==='login');$('backToProjects').classList.toggle('hidden',v==='projects'||v==='login');$('account').classList.toggle('hidden',!cloudMode||v==='login');$('chatLink').classList.toggle('hidden',cloudMode);$('crumb').textContent=v==='projects'||!state?'':state.project.title;for(const t of document.querySelectorAll('.tab'))t.setAttribute('aria-current',t.dataset.view===v?'page':'false');if(v==='login')return;if(v==='projects')renderProjects();else if(!state)return;else{renderDetail();if(v==='home')renderHome();else{if(v==='missions')renderMissions();draw();const place=projectId+'/'+v;if(placed!==place&&!stacked())showDay(today());placed=place}}measureHead()}
+let placed='';
+function go(v,pid=projectId){detail=null;location.hash=v==='projects'?'projects':encodeURIComponent(pid)+'/'+v;return route()}
 async function route(){if(cloudMode&&!cloud.signedIn){projectId=null;state=undefined;return showView('login')}const {pid,view,invite}=parseHash();if(invite)return acceptInvite(invite);if(!pid){projectId=null;state=undefined;clearTimeout(inboxTimer);showView('projects');return refreshProjects()}
-if(pid!==projectId||!state){projectId=pid;state=undefined;chosenMember=null;inbox=null;seenProposed=null;team=null;renderTeam();renderInbox();try{state=await request(statePath());render();loadInbox();loadTeam()}catch(e){toast(e.message);location.hash='projects';projectId=null;showView('projects');return refreshProjects()}}showView(view)}
+if(pid!==projectId||!state){projectId=pid;state=undefined;detail=null;placed='';chosenMember=null;inbox=null;seenProposed=null;team=null;renderTeam();renderInbox();try{state=await request(statePath());render();loadInbox();loadTeam()}catch(e){toast(e.message);location.hash='projects';projectId=null;showView('projects');return refreshProjects()}}showView(view);if(stacked()&&typeof globalThis.scrollTo==='function')globalThis.scrollTo(0,0)}
 for(const t of document.querySelectorAll('.tab'))t.onclick=()=>go(t.dataset.view);
 $('brand').onclick=()=>go('projects');$('backToProjects').onclick=()=>go('projects');$('goDashboard').onclick=()=>go('dashboard');$('goMissions').onclick=()=>go('missions');
 if(typeof globalThis.addEventListener==='function')globalThis.addEventListener('hashchange',()=>route());
@@ -87,7 +233,8 @@ const lateTasks=s=>s.tasks.filter(t=>t.status==='차단'||(t.status!=='완료'&&
 async function refreshProjects(){try{projects=await request('projects');renderProjects()}catch(e){toast(e.message);$('projectList').replaceChildren(el('p','error',e.message))}}
 function renderProjects(){const who=me();$('me').value=who;const names=[...new Set(projects.flatMap(p=>p.state.tasks.map(t=>(t.owner||'').trim())).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));$('meOptions').replaceChildren(...names.map(n=>{const o=el('option');o.value=n;return o}));
 const mine=p=>p.state.tasks.filter(t=>who&&(t.owner||'').trim()===who);const sorted=[...projects].sort((a,b)=>(mine(b).length>0)-(mine(a).length>0));$('projectList').replaceChildren();
-for(const p of sorted){const s=p.state,my=mine(p),late=new Set(lateTasks(s).map(t=>t.id)),b=el('button','entry project-card');b.append(el('span','eyebrow',s.project.start+' — '+s.project.end),el('b','',s.project.title),el('span','muted purpose-line',s.project.purpose));const st=el('span','entry-stats');if(who)st.append(stat(my.filter(t=>t.status!=='완료').length,'내 임무'),stat(my.filter(t=>late.has(t.id)).length,'내 지연·차단'));st.append(stat(s.decisions.filter(d=>!d.done).length,'결정 대기'),stat(s.tasks.length,'전체 작업'));b.append(st);b.onclick=()=>go('home',p.id);$('projectList').append(b)}
+for(const p of sorted){const s=p.state,my=mine(p),late=new Set(lateTasks(s).map(t=>t.id)),b=el('button','entry project-card');b.append(el('span','eyebrow',s.project.start+' ~ '+s.project.end),el('b','',s.project.title),el('span','muted purpose-line',s.project.purpose));const st=el('span','entry-stats');if(who)st.append(stat(my.filter(t=>t.status!=='완료').length,'내 임무'),stat(my.filter(t=>late.has(t.id)).length,'내 늦음·차단'));st.append(stat(s.decisions.filter(d=>!d.done).length,'결정 대기'),stat(s.tasks.length,'전체 작업'));b.append(st);b.onclick=()=>go('home',p.id);$('projectList').append(b)}
+const work=projects.flatMap(p=>mine(p).filter(t=>t.status!=='완료').map(t=>({p,t}))).sort((a,b)=>(isLate(b.t)-isLate(a.t))||a.t.end.localeCompare(b.t.end)).slice(0,6);$('myWorkPanel').classList.toggle('hidden',!work.length);$('myWork').replaceChildren();for(const {p,t} of work){const v=look(t),b=el('button','line');b.append(el('span','',v.icon+' '+t.title),el('span','muted',p.state.project.title+' · '+(isLate(t)?v.label+' ':'')+md(t.end)+'까지'));b.onclick=()=>{go('missions',p.id).then(()=>openDetail('tasks',t.id))};$('myWork').append(b)}
 if(!projects.length)$('projectList').append(el('p','muted','아직 프로젝트가 없습니다. 새 프로젝트를 만들어 시작하세요.'));$('projectsNote').textContent=who?who+' 님 기준으로 내 임무를 셉니다. 내 작업이 있는 프로젝트가 먼저 보입니다.':'내 이름을 입력하면 프로젝트마다 내 임무 수를 보여 줍니다.'}
 $('me').onchange=async e=>{if(cloudMode){try{await cloud.rename(e.target.value);toast('이름을 바꿨습니다. 이미 배정된 작업의 담당자 이름은 그대로이니 필요하면 작업에서 바꿔 주세요.')}catch(err){toast(err.message)}renderAccount();return renderProjects()}try{localStorage.setItem(meKey,e.target.value.trim())}catch(_){}renderProjects()};
 // 새 프로젝트는 이름부터 받는다. 같은 이름이 이미 있으면 구별되도록 막는다.
@@ -96,17 +243,25 @@ $('newProjectCancel').onclick=()=>$('newProjectDialog').close();
 async function createProject(title){title=(title||'').trim();if(!title)throw new Error('프로젝트 이름을 입력하세요.');if(projects.some(p=>p.state.project.title.trim()===title))throw new Error('같은 이름의 프로젝트가 이미 있습니다. 다른 이름을 입력하세요.');const created=await request('projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title})});projects.push(created);await go('home',created.id);return created}
 $('newProjectForm').onsubmit=async e=>{e.preventDefault();try{await createProject($('newProjectTitle').value);$('newProjectDialog').close();toast('프로젝트를 만들었습니다. 목적과 기간은 대시보드의 프로젝트 편집에서 바꿀 수 있습니다.')}catch(err){$('newProjectError').textContent=err.message}};
 // 처음 시작 창: 두 하위 창(대시보드·개인별 임무)으로 가는 입구와 지금 확인할 일.
-function renderHome(){if(!state)return;const p=state.project;$('homeTitle').textContent=p.title;$('homeMeta').textContent=p.start+' — '+p.end+' · 오늘 '+iso(today());
-const late=issues(),pending=state.decisions.filter(d=>!d.done);$('dashStats').replaceChildren(stat(state.goals.length,'목표'),stat(state.tasks.length,'작업'),stat(pending.length,'결정 대기'),stat(late.length,'지연·차단'));
+function renderHome(){if(!state)return;const p=state.project;$('homeTitle').textContent=p.title;$('homeMeta').textContent=p.start+' ~ '+p.end;
+const late=issues(),pending=state.decisions.filter(d=>!d.done);$('dashStats').replaceChildren(stat(state.goals.length,'목표'),stat(state.tasks.length,'작업'),stat(pending.length,'결정 대기'),stat(late.length,'늦음·차단'));
 const list=members(),saved=savedMember(),who=list.includes(saved)?saved:(list[0]??'');$('missionEntryTitle').textContent=list.length?(who||'담당 미정')+' 님의 임무':'내 임무';$('missionStats').replaceChildren();if(list.length){for(const [title,,items] of missionGroups(who).slice(0,3))$('missionStats').append(stat(items.length,title))}else $('missionStats').append(el('span','','담당자가 지정된 작업이 없습니다'));
 const todo=[...late.map(t=>({kind:'tasks',id:t.id,title:t.title,when:t.end,label:t.status==='차단'?'차단':'기한 지남'})),...pending.map(d=>({kind:'decisions',id:d.id,title:d.title,when:d.due,label:'결정 대기'}))].sort((a,b)=>a.when.localeCompare(b.when)).slice(0,6);
-$('homeTodo').replaceChildren();for(const t of todo){const b=el('button','todo-item');b.append(el('span','',t.title),el('span','muted',t.label+' · '+t.when));b.onclick=()=>openEditor(t.kind,t.id);$('homeTodo').append(b)}if(!todo.length)$('homeTodo').append(el('p','muted','지연·차단된 작업이나 결정 대기가 없습니다.'))}
+$('homeTodo').replaceChildren();for(const t of todo){const b=el('button','line');b.append(el('span','',t.title),el('span','muted',t.label+' · '+t.when));b.onclick=()=>openEditor(t.kind,t.id);$('homeTodo').append(b)}if(!todo.length)$('homeTodo').append(el('p','muted','늦거나 막힌 작업이나 결정 대기가 없습니다.'))}
 function members(){return [...new Set([...(cloudMode?[cloud.name]:[]),...state.tasks.map(t=>(t.owner||'').trim())])].sort((a,b)=>a===''?1:b===''?-1:a.localeCompare(b,'ko'))}
 let chosenMember=null;
 function savedMember(){return chosenMember!==null?chosenMember:me()}
-function missionGroups(who){const mine=state.tasks.filter(t=>(t.owner||'').trim()===who).sort((a,b)=>a.end.localeCompare(b.end)||a.title.localeCompare(b.title,'ko'));const late=new Set(issues().map(t=>t.id));return [['지연·차단','mIssue',mine.filter(t=>late.has(t.id))],['진행 중','mDoing',mine.filter(t=>!late.has(t.id)&&t.status==='진행 중')],['예정','mTodo',mine.filter(t=>!late.has(t.id)&&t.status==='예정')],['완료','mDone',mine.filter(t=>t.status==='완료')]]}
-function renderMissions(){if(!state)return;const list=members(),sel=$('member'),saved=savedMember();const who=list.includes(saved)?saved:(list[0]??'');sel.replaceChildren();for(const m of list){const o=el('option','',m||'담당 미정');o.value=m;sel.append(o)}sel.value=who;$('missionList').replaceChildren();if(!list.length){$('missionList').append(el('p','muted','아직 작업이 없습니다. 대시보드에서 작업을 추가하고 담당자를 지정하세요.'));for(const id of ['mIssue','mDoing','mTodo','mDone'])$(id).textContent='0';return}const goals=new Map(state.goals.map(g=>[g.id,g.title]));for(const [title,count,items] of missionGroups(who)){$(count).textContent=items.length;if(!items.length)continue;const g=el('section','group');g.append(el('h2','',title+' '+items.length));for(const t of items){const b=el('button','mission-item');b.style.setProperty?.('--task-color',colors[t.status]);b.append(el('b','',t.title),el('span','meta',t.start+' — '+t.end+' · '+t.status+(t.goal&&goals.has(t.goal)?' · 목표: '+goals.get(t.goal):'')));if(t.note)b.append(el('p','meta',t.note));b.onclick=()=>openEditor('tasks',t.id);g.append(b)}$('missionList').append(g)}}
-$('member').onchange=e=>{chosenMember=e.target.value;renderMissions()};
+function missionGroups(who){const mine=state.tasks.filter(t=>(t.owner||'').trim()===who).sort((a,b)=>a.end.localeCompare(b.end)||a.title.localeCompare(b.title,'ko'));const late=new Set(issues().map(t=>t.id));return [['늦음·차단','mIssue',mine.filter(t=>late.has(t.id))],['진행 중','mDoing',mine.filter(t=>!late.has(t.id)&&t.status==='진행 중')],['예정','mTodo',mine.filter(t=>!late.has(t.id)&&t.status==='예정')],['완료','mDone',mine.filter(t=>t.status==='완료')]]}
+// 내 일과, 바로 앞뒤로 이어진 다른 사람의 일(흐리게)을 함께 보여 준다.
+function missionWho(){const list=members(),saved=savedMember();return list.includes(saved)?saved:(list[0]??'')}
+function missionTasks(){const who=missionWho(),mine=state.tasks.filter(t=>(t.owner||'').trim()===who),ids=new Set(mine.map(t=>t.id)),near=state.tasks.filter(t=>!ids.has(t.id)&&(ids.has(t.predecessor)||mine.some(m=>m.predecessor===t.id)));return {tasks:[...mine,...near],dim:new Set(near.map(t=>t.id))}}
+// 지금 할 일 하나: 늦은 일, 진행 중인 일, 앞 작업이 끝난 예정 작업 순서로 고른다.
+function renderNow(who){const box=$('nowTask');box.replaceChildren();const groups=missionGroups(who),done=t=>!t.predecessor||state.tasks.find(x=>x.id===t.predecessor)?.status==='완료',t=groups[0][2].find(isLate)||groups[1][2][0]||groups[2][2].find(done)||groups[0][2][0];if(!t)return;
+const v=look(t),card=el('article','panel now '+v.cls),pred=state.tasks.find(x=>x.id===t.predecessor),next=state.tasks.filter(x=>x.predecessor===t.id&&x.status!=='완료'),row=el('div','row');card.append(el('div','muted','지금 할 일'),el('h1','',t.title),el('p','',v.icon+' '+v.label+' · '+md(t.end)+'까지'+(isLate(t)?' ('+(today()-day(t.end))+'일 지남)':'')));
+if(pred&&pred.status!=='완료')card.append(el('p','','먼저 끝나야 하는 일: '+pred.title+' ('+(pred.owner||'담당 미정')+')'));if(next.length)card.append(el('p','','끝나면 시작하는 일: '+next.map(x=>x.title+(x.owner?' ('+x.owner+')':'')).join(', ')));
+const go1=el('button','primary',t.status==='진행 중'?'끝냈어요':'시작하기');go1.onclick=()=>change('tasks',t.id,{status:t.status==='진행 중'?'완료':'진행 중'},t.status==='진행 중'?'완료로 표시했습니다.':'진행 중으로 바꿨습니다.');const more=el('button','','자세히');more.onclick=()=>openDetail('tasks',t.id);row.style.marginTop='10px';row.append(go1,more);card.append(row);box.append(card)}
+function renderMissions(){if(!state)return;const list=members(),sel=$('member'),saved=savedMember();const who=list.includes(saved)?saved:(list[0]??'');sel.replaceChildren();for(const m of list){const o=el('option','',m||'담당 미정');o.value=m;sel.append(o)}sel.value=who;renderNow(who);$('missionList').replaceChildren();if(!list.length){$('missionList').append(el('p','muted','아직 작업이 없습니다. 대시보드에서 작업을 추가하고 담당자를 지정하세요.'));for(const id of ['mIssue','mDoing','mTodo','mDone'])$(id).textContent='0';return}const goals=new Map(state.goals.map(g=>[g.id,g.title]));for(const [title,count,items] of missionGroups(who)){$(count).textContent=items.length;if(!items.length)continue;const g=el('section','group');g.append(el('h2','',title+' '+items.length));for(const t of items){const b=el('button','mission-item');b.style.setProperty?.('--task-color',colors[t.status]);b.append(el('b','',t.title),el('span','meta',span(t)+' · '+t.status+(t.goal&&goals.has(t.goal)?' · 목표: '+goals.get(t.goal):'')));b.onclick=()=>{focusTask(t.id);openDetail('tasks',t.id)};g.append(b)}$('missionList').append(g)}}
+$('member').onchange=e=>{chosenMember=e.target.value;detail=null;renderDetail();renderMissions();draw()};
 // 설치형 앱(PWA). 파일 직접 실행이나 지원하지 않는 브라우저에서는 건너뛴다.
 if(!localMode&&globalThis.navigator&&'serviceWorker' in navigator&&globalThis.isSecureContext)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
@@ -116,18 +271,18 @@ const inboxPath=()=>'projects/'+encodeURIComponent(projectId)+'/inbox';
 const post=(path,body)=>request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 function kst(s){if(!s)return '';const d=new Date(s);return isNaN(d)?s:d.toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}
 async function loadInbox(){if(localMode||!projectId){inbox=null;renderInbox();return}const pid=projectId;try{const data=await request(inboxPath());if(pid!==projectId)return;setInbox(data)}catch(e){$('chatStatus').textContent=e.message}scheduleInbox()}
-function setInbox(data){inbox=data;const proposed=inbox.candidates.filter(c=>c.status==='proposed');if(seenProposed!==null&&inboxPid===projectId){const fresh=proposed.filter(c=>!seenProposed.has(c.id));if(fresh.length)toast('Discord 대화에서 새 제안 '+fresh.length+'개를 찾았습니다. 처음 창에서 추가할지 정해 주세요.')}seenProposed=new Set(proposed.map(c=>c.id));inboxPid=projectId;renderInbox()}
+function setInbox(data){inbox=data;const proposed=inbox.candidates.filter(c=>c.status==='proposed');if(seenProposed!==null&&inboxPid===projectId){const fresh=proposed.filter(c=>!seenProposed.has(c.id));if(fresh.length)toast('Discord 대화에서 새 제안 '+fresh.length+'개를 찾았습니다. 추가할지 정해 주세요.')}seenProposed=new Set(proposed.map(c=>c.id));inboxPid=projectId;renderInbox()}
 function scheduleInbox(){clearTimeout(inboxTimer);if(localMode||!projectId)return;inboxTimer=setTimeout(loadInbox,inbox&&inbox.syncing?3000:30000)}
-function renderInbox(){const panel=$('inboxPanel'),setup=$('discordSetup');if(!panel)return;if(localMode||!inbox){panel.classList.add('hidden');setup.classList.add('hidden');$('chatStatus').textContent=localMode?'파일 직접 실행에서는 연결할 수 없습니다':'연결 전';return}
+function renderInbox(){const panel=$('inboxPanel'),setup=$('discordSetup');if(!panel)return;if(localMode||!inbox){panel.classList.add('hidden');$('dashInboxPanel').classList.add('hidden');setup.classList.add('hidden');$('chatStatus').textContent=localMode?'파일 직접 실행에서는 연결할 수 없습니다':'연결 전';return}
 panel.classList.remove('hidden');setup.classList.remove('hidden');if(document.activeElement!==$('channelId'))$('channelId').value=inbox.channel_id;
 const status=!inbox.discord_ready?'앱 서버에 Discord·Gemini 보안 비밀이 없습니다':!inbox.channel_id?'채널 연결 전':inbox.syncing?'가져오는 중… (1~2분)':inbox.last_error?'가져오기 실패: '+inbox.last_error:inbox.last_sync?(inbox.channel_name?'#'+inbox.channel_name+' ':'')+'연결됨 · 마지막 확인 '+kst(inbox.last_sync)+' · 10분마다 새 대화 확인':'연결됨 · 아직 가져오기 전';$('chatStatus').textContent=status;$('chatLink').textContent='팀 채팅 · Discord ('+(inbox.channel_id?'연결됨':'연결 전')+')';$('syncDiscord').disabled=!!inbox.syncing;
 const proposed=inbox.candidates.filter(c=>c.status==='proposed').sort((a,b)=>(a.kind===b.kind?0:a.kind==='task'?-1:1)||(a.fields.due||'9').localeCompare(b.fields.due||'9'));$('inboxCount').textContent=proposed.length;const list=$('inboxList');list.replaceChildren();
-for(const c of proposed){const row=el('div','cand'),info=el('div');info.append(el('b','',c.title));const f=c.fields||{},meta=[f.due&&'기한 '+f.due,f.owner_hint&&'담당 '+f.owner_hint].filter(Boolean).join(' · ');if(meta)info.append(el('div','meta',meta));if(f.description)info.append(el('div','meta',f.description));for(const e of (c.evidence||[]).slice(0,2)){if(!/^https:\/\/discord\.com\//.test(e.url||''))continue;const a=el('a','','대화 보기');a.href=e.url;a.target='_blank';a.rel='noopener';info.append(a,document.createTextNode(' '))}
-const acts=el('div','acts'),ok=el('button','primary','추가'),no=el('button','','거절');ok.onclick=()=>decide(c,'accept');no.onclick=()=>decide(c,'reject');acts.append(ok,no);row.append(el('span','kind'+(c.kind==='goal'?' goal':''),c.kind==='goal'?'목표':'할 일'),info,acts);list.append(row)}
+const candRow=c=>{const row=el('div','cand'),info=el('div');info.append(el('b','',c.title));const f=c.fields||{},meta=[f.due&&'기한 '+f.due,f.owner_hint&&'담당 '+f.owner_hint].filter(Boolean).join(' · ');if(meta)info.append(el('div','meta',meta));if(f.description)info.append(el('div','meta',f.description));for(const e of (c.evidence||[]).slice(0,2)){if(!/^https:\/\/discord\.com\//.test(e.url||''))continue;const a=el('a','','대화 보기');a.href=e.url;a.target='_blank';a.rel='noopener';info.append(a,document.createTextNode(' '))}
+const acts=el('div','acts'),ok=el('button','primary','추가'),no=el('button','','거절');ok.onclick=()=>decide(c,'accept');no.onclick=()=>decide(c,'reject');acts.append(ok,no);row.append(el('span','kind'+(c.kind==='goal'?' goal':''),c.kind==='goal'?'목표':'할 일'),info,acts);return row};list.append(...proposed.map(candRow));$('dashInboxPanel').classList.toggle('hidden',!proposed.length);$('dashInboxCount').textContent=proposed.length;$('dashInbox').replaceChildren(...proposed.slice(0,3).map(candRow));
 if(!proposed.length)list.append(el('p','muted',inbox.channel_id?'지금 확인할 제안이 없습니다.':'Discord 채널을 연결하면 대화에서 찾은 할 일이 여기에 뜹니다.'));
 const handled=inbox.candidates.filter(c=>c.status!=='proposed').slice(-3).reverse();for(const c of handled)list.append(el('div','done-line',(c.status==='accepted'?'추가함 · ':'거절함 · ')+c.title));
 const cl=$('conflictList');cl.replaceChildren();inbox.conflicts.forEach((c,i)=>{if(c.status==='resolved')return;const box=el('div','conflict');box.append(el('b','','확인 필요 · '),document.createTextNode(c.summary+' '));const ev=(c.evidence||[])[0];if(ev&&/^https:\/\/discord\.com\//.test(ev.url)){const a=el('a','','대화 보기');a.href=ev.url;a.target='_blank';a.rel='noopener';box.append(a,document.createTextNode(' '))}const done=el('button','','확인함');done.onclick=async()=>{try{setInbox(await post(inboxPath(),{action:'resolve_conflict',index:i,id:c.id}))}catch(e){toast(e.message)}};box.append(done);cl.append(box)});
-const n=proposed.length,alert=$('discordAlert');if(alert){alert.classList.toggle('hidden',!n);alert.textContent='Discord 제안 '+n+'개 · 처음 창에서 추가할지 정하기'}}
+const n=proposed.length,alert=$('discordAlert');if(alert){alert.classList.toggle('hidden',n<4);alert.textContent='나머지 '+(n-3)+'개 더 보기'}}
 // 제안을 목표·작업 모양으로 바꾼다. 서버 방식에서는 dashboard/inbox.py의 to_item이 같은 일을 한다.
 function proposalItem(c){const f=c.fields||{},links=(c.evidence||[]).slice(0,3).map(e=>e.url).filter(Boolean),note=[f.description,links.length&&'Discord 대화에서 추가 · 근거:',...links].filter(Boolean).join('\n').slice(0,3000),now=iso(today());
 if(c.kind==='goal')return {title:c.title,note,done:false,due:f.due||state.project.end};
@@ -143,8 +298,8 @@ function renderAccount(){$('accountName').textContent=cloud.name}
 async function startCloud(){
   showView('login'); // 로그인 상태를 확인하는 동안 빈 목록을 보이지 않는다.
   $('meHint').textContent='Discord 계정으로 로그인했습니다. 작업 담당자 이름이 내 이름과 같으면 내 임무로 셉니다.';
-  $('missionHint').textContent='담당자로 지정된 작업을 모아 봅니다. 처음에는 내 작업이 보입니다.';
-  document.querySelector('footer span:last-child').textContent='팀 저장소에 저장 · 팀원과 함께 봅니다';
+  $('missionHint').textContent='';
+  $('storageNote').textContent='팀 저장소에 저장 · 팀원과 함께 봅니다';
   let message='';
   try{message=await cloud.start(()=>route())}catch(e){message=e.message}
   $('loginError').textContent=message;$('login').textContent='Discord로 로그인';$('login').disabled=false;

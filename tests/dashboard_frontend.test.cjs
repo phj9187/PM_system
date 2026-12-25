@@ -10,10 +10,10 @@ function browser(storage=new Map()){
   const node=()=>({style:{},classList:{add(){},remove(){},toggle(){}},children:[],
     clientWidth:1200,scrollLeft:0,scrollTop:0,
     append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},
-    addEventListener(){},showModal(){this.open=true},close(){this.open=false},
+    addEventListener(){},setAttribute(){},focus(){},querySelector:()=>null,dataset:{},showModal(){this.open=true},close(){this.open=false},
     click(){this.clicked=true},remove(){}});
   const document={getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},
-    createElement:node,querySelector:()=>node(),querySelectorAll:()=>[],body:node()};
+    createElement:node,createElementNS:node,createTextNode:t=>({textContent:t}),querySelector:()=>node(),querySelectorAll:()=>[],body:node()};
   const context=vm.createContext({document,location:{protocol:'file:',pathname:'/test/index.html',href:'file:///test/index.html',hash:''},
     localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
     URL,Blob,Date,structuredClone,console,crypto:require('node:crypto').webcrypto,
@@ -146,4 +146,28 @@ test('새 프로젝트는 이름을 받아 만들고, 같은 이름은 막으며
   assert.equal(JSON.stringify(titles),JSON.stringify(['둘째','첫째']));
   await app.nodes.get('projectList').children.find(c=>c.children[1].textContent==='둘째').onclick();
   assert.equal(app.nodes.get('projectTitle').textContent,'둘째');
+});
+
+test('세로 타임라인은 날짜가 겹치는 작업을 다른 줄에 놓고, 이어진 작업은 한 줄로 유지하며, 목표를 좌우로 나눈다',async()=>{
+  const app=browser();await settle();await app.open();
+  const spots=app.run(`(()=>{const t=(id,start,end,goal,predecessor='')=>({id,title:id,start,end,owner:'',status:'예정',goal,predecessor,note:''});
+    const {spots}=arrange([t('a','2026-12-12','2026-12-16','g1'),t('b','2026-12-17','2026-12-23','g1','a'),t('c','2026-12-15','2026-12-20','g1'),t('d','2026-12-17','2026-12-19','g2')],[{id:'g1'},{id:'g2'}],d=>(d-day('2026-12-01'))*scale);
+    return JSON.stringify(Object.fromEntries([...spots].map(([id,s])=>[id,[s.side,s.lane]])))})()`);
+  assert.equal(spots,JSON.stringify({a:[0,0],b:[0,0],c:[0,1],d:[1,0]}));
+});
+
+test('작업 상세는 상태와 기록을 저장하고, 결정은 정한 내용을 남기며 완료된다',async()=>{
+  const app=browser(new Map([['pm-system-me:/test/index.html','민지']]));await settle();await app.open();
+  await app.run(`(async()=>{const next=structuredClone(state),t=(id,predecessor)=>({id,title:id,start:iso(today()),end:iso(today()),owner:'민지',status:'예정',goal:'',predecessor,note:'처음 내용'});
+    next.tasks.push(t('a',''),t('b','a'),t('c','b'));next.decisions.push({id:'d',title:'장소',due:iso(today()),done:false,note:''});await save(next)})()`);
+  assert.equal(app.run(`followers('a').map(t=>t.id).join()`),'b,c');
+  await app.run(`change('tasks','a',{status:'완료',note:withRecord(state.tasks[0].note,'확인함')},'')`);
+  assert.equal(app.run('state.tasks[0].status'),'완료');
+  assert.match(app.run('state.tasks[0].note'),/^처음 내용\n\[\d+\/\d+ 민지\] 확인함$/);
+  assert.throws(()=>app.run(`withRecord('가'.repeat(2999),'더')`),/3,000자/);
+  await app.run(`go('dashboard')`);app.run(`openDetail('decisions','d')`);
+  app.run(`$('detail').children.at(-2).children.at(-2).children[0].value='실내로 한다'`);
+  await app.run(`$('detail').children.at(-2).children.at(-1).onclick()`);
+  assert.equal(app.run('state.decisions[0].done'),true);
+  assert.match(app.run('state.decisions[0].note'),/결정: 실내로 한다$/);
 });
