@@ -130,6 +130,88 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(as_user(MEMBER, 'select count(*) from public.projects'), '0')
 
 
+    # Discord 제안함
+    def service(self, sql):
+        return as_user('', sql, role='service_role')
+
+    def link(self, channel='123456'):
+        self.service(f"select public.link_discord('{self.pid}', '{OWNER}', '{channel}', '일반', '999')")
+
+    def propose(self, *items, cursor='500'):
+        rows = json.dumps([{'kind': k, 'title': t, 'title_key': t, 'fields': {}, 'evidence': []} for k, t in items], ensure_ascii=False)
+        return self.service(f"select public.sync_finish('{self.pid}', '123456', '{cursor}', '{rows}', '')")
+
+    def proposal(self, title):
+        return psql(f"select id from public.proposals where project_id = '{self.pid}' and title = '{title}'")
+
+    def test_discord_service_functions_are_closed_to_users(self):
+        for call in ("check_cron_secret('x')", f"link_discord('{self.pid}', '{OWNER}', '123456', 'a', '1')",
+                     'sync_begin(null)', f"sync_finish('{self.pid}', '1', '1', '[]', '')"):
+            self.denied(OWNER, f'select public.{call}')
+            self.denied('', f'select public.{call}', role='anon')
+        self.denied(OWNER, 'select * from private.settings')
+        self.assertEqual(self.service("select public.check_cron_secret('x')"), 'f')
+        secret = psql("select value from private.settings where name = 'cron_secret'")
+        self.assertEqual((len(secret), self.service(f"select public.check_cron_secret('{secret}')")), (64, 't'))
+
+    def test_discord_access_uses_login_record(self):
+        psql(f"insert into auth.identities values ('777', '{OWNER}', 'discord')")
+        got = json.loads(as_user(OWNER, f"select public.my_discord_access('{self.pid}')"))
+        self.assertEqual((got['discord_id'], got['member'], got['owner']), ('777', True, True))
+        got = json.loads(as_user(OUTSIDER, f"select public.my_discord_access('{self.pid}')"))
+        self.assertEqual((got['discord_id'], got['member'], got['owner']), (None, False, False))
+
+    def test_sync_claims_once_and_moves_cursor(self):
+        self.link()
+        psql(f"insert into auth.identities values ('888', '{OWNER}', 'discord')")
+        job, = json.loads(self.service(f"select public.sync_begin('{self.pid}')"))
+        self.assertEqual((job['channel_id'], job['cursor'], job['known'], job['discord_id'] in ('777', '888')), ('123456', '', [], True))
+        self.assertEqual(self.service(f"select public.sync_begin('{self.pid}')"), '[]')
+        self.assertEqual(self.propose(('task', '발표 자료'), ('goal', '베타 출시')), '2')
+        self.assertEqual(self.propose(('task', '발표 자료')), '0')
+        self.service(f"select public.sync_finish('{self.pid}', '123456', '900', '[]', '실패')")
+        row = f"select cursor, last_error from public.project_discord where project_id = '{self.pid}'"
+        self.assertEqual(psql(row), '500|실패')
+        psql(f"update public.project_discord set last_try = now() - interval '10 minutes' where project_id = '{self.pid}'")
+        self.assertEqual(len(json.loads(self.service('select public.sync_begin()'))[0]['known']), 2)
+        self.link('222222')  # 채널을 바꾸면 처음부터 읽고, 이전 채널의 늦은 결과는 버린다.
+        self.assertEqual(psql(row), '|')
+        self.assertEqual(self.propose(('task', '늦은 결과')), '0')
+
+    def test_accept_appends_to_latest_state(self):
+        self.join()
+        self.link()
+        self.propose(('task', '발표 자료'), ('goal', '베타 출시'), ('conflict', '기한이 다름'))
+        as_user(OWNER, f"select public.save_project('{self.pid}', {state('먼저 저장')}, 1)")
+        task, goal, conflict = map(self.proposal, ('발표 자료', '베타 출시', '기한이 다름'))
+        item = json.dumps({'id': '무시됨', 'title': '발표 자료', 'start': '2026-12-01', 'end': '2026-12-05', 'status': '예정', 'goal': '없는 목표'}, ensure_ascii=False)
+        self.denied(OUTSIDER, f"select public.accept_proposal('{task}', '{item}')", '찾을 수 없습니다')
+        with self.assertRaisesRegex(RuntimeError, '형식'):
+            as_user(MEMBER, f"select public.accept_proposal('{goal}', '{item}')")
+        saved = json.loads(as_user(MEMBER, f"select public.accept_proposal('{task}', '{item}')"))
+        self.assertEqual((saved['revision'], saved['project']['title']), (3, '먼저 저장'))
+        self.assertEqual((saved['tasks'][0]['id'], saved['tasks'][0]['goal']), ('dc_' + task, ''))
+        self.denied(MEMBER, f"select public.accept_proposal('{task}', '{item}')", '이미 처리한')
+        self.denied(MEMBER, f"select public.accept_proposal('{conflict}', '{item}')", '이미 처리한')
+        self.denied(OUTSIDER, f"select public.close_proposal('{goal}')", '찾을 수 없는')
+        as_user(MEMBER, f"select public.close_proposal('{goal}')")
+        as_user(MEMBER, f"select public.close_proposal('{conflict}')")
+        self.assertEqual(psql(f"select string_agg(status, ',' order by kind) from public.proposals where project_id = '{self.pid}'"), 'resolved,rejected,accepted')
+
+    def test_only_members_see_proposals_and_only_owner_unlinks(self):
+        self.join()
+        self.link()
+        self.propose(('task', '발표 자료'))
+        for table in ('proposals', 'project_discord'):
+            q = f"select count(*) from public.{table} where project_id = '{self.pid}'"
+            self.assertEqual([as_user(u, q) for u in (OWNER, MEMBER, OUTSIDER)], ['1', '1', '0'])
+            self.denied('', f'select * from public.{table}', role='anon')
+            self.denied(MEMBER, f'delete from public.{table}')
+        self.denied(MEMBER, f"select public.unlink_discord('{self.pid}')", '팀장만')
+        as_user(OWNER, f"select public.unlink_discord('{self.pid}')")
+        self.assertEqual(psql(f"select count(*) from public.project_discord where project_id = '{self.pid}'"), '0')
+
+
 class ConfigTests(unittest.TestCase):
     def test_public_config_has_no_secret(self):
         text = (ROOT/'dashboard/config.js').read_text(encoding='utf-8')
