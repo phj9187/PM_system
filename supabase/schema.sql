@@ -143,6 +143,16 @@ begin
 end;
 $$;
 
+-- 한 프로젝트가 무료 저장 공간(500MB)을 다 쓰지 못하게 이력을 줄인다. 방금 저장한 내용은 항상 남긴다.
+create or replace function private.trim_history(pid uuid, rev integer) returns void
+language sql set search_path = '' as $$
+  delete from public.project_history h using (
+    select o.revision, sum(pg_column_size(o.state)) over (order by o.revision desc) as total
+    from public.project_history o where o.project_id = pid) sizes
+   where h.project_id = pid and h.revision = sizes.revision and h.revision < rev
+     and (h.revision <= rev - 50 or sizes.total > 5000000);
+$$;
+
 -- 처음 로그인하면 Discord 표시 이름으로 프로필을 만든다 ---------------------------
 create or replace function private.discord_name(meta jsonb) returns text
 language sql immutable set search_path = '' as $$
@@ -206,12 +216,7 @@ begin
     raise exception '다른 팀원이 먼저 저장했습니다.' using errcode = 'PM409';
   end if;
   insert into public.project_history (project_id, revision, state, saved_by) values (p_id, rev, clean, uid);
-  -- 한 프로젝트가 무료 저장 공간(500MB)을 다 쓰지 못하게 한다. 방금 저장한 내용은 항상 남긴다.
-  delete from public.project_history h using (
-    select o.revision, sum(pg_column_size(o.state)) over (order by o.revision desc) as total
-    from public.project_history o where o.project_id = p_id) sizes
-   where h.project_id = p_id and h.revision = sizes.revision and h.revision < rev
-     and (h.revision <= rev - 50 or sizes.total > 5000000);
+  perform private.trim_history(p_id, rev);
   return clean || jsonb_build_object('revision', rev);
 end;
 $$;
