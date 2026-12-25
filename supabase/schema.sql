@@ -421,6 +421,7 @@ alter table public.project_invites enable row level security;
 alter table public.project_history enable row level security;
 alter table public.project_discord enable row level security;
 alter table public.proposals enable row level security;
+alter table private.settings enable row level security;
 
 drop policy if exists "나와 같은 프로젝트 사람 보기" on public.profiles;
 create policy "나와 같은 프로젝트 사람 보기" on public.profiles for select to authenticated
