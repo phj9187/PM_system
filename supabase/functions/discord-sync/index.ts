@@ -161,6 +161,18 @@ export function createHandler(env: (name: string) => string | undefined, fetcher
     throw new UserError(`Discord가 응답하지 않습니다 (HTTP ${r.status}). 잠시 후 다시 시도하세요.`);
   }
 
+  // Bot이 볼 수 있는 채널이라도, 연결한 사람이 Discord에서 직접 볼 수 없으면 null을 돌려준다.
+  async function visibleChannel(channelId: string, discordId: string) {
+    const channel = await discord(`/channels/${channelId}`);
+    if (!channel.guild_id || !READABLE.includes(channel.type)) throw new UserError('텍스트 채널이나 공개 스레드만 연결할 수 있습니다.');
+    if (!discordId) return null;
+    const guild = await discord(`/guilds/${channel.guild_id}`);
+    const member = await discord(`/guilds/${channel.guild_id}/members/${discordId}`).catch((e) => { if (e.missing) return null; throw e; });
+    if (!member) return null;
+    const place = [10, 11].includes(channel.type) ? await discord(`/channels/${channel.parent_id}`) : channel;
+    return canView(guild, member, place) ? channel : null;
+  }
+
   async function newMessages(channel: string, cursor: string) {
     const out: any[] = [], limit = cursor ? NEXT_MESSAGES : FIRST_MESSAGES;
     let edge = cursor;
@@ -225,6 +237,10 @@ export function createHandler(env: (name: string) => string | undefined, fetcher
         content: m.content.slice(0, 2000), url: `https://discord.com/channels/${job.guild_id}/${job.channel_id}/${m.id}`,
       }));
       if (messages.length) {
+        // 연결한 뒤에 서버를 나갔거나 채널 권한을 잃었으면 더 읽지 않는다.
+        if (!(await visibleChannel(job.channel_id, job.discord_id))) {
+          throw new UserError('채널을 연결한 사람이 더 이상 이 채널을 볼 수 없어 멈췄습니다. 팀장이 채널을 다시 연결하세요.');
+        }
         const items = existingItems(job.state);
         const data = await gemini({
           existing_items: items, known_proposals: job.known.map((k: any) => k.title),
@@ -251,14 +267,8 @@ export function createHandler(env: (name: string) => string | undefined, fetcher
     if (!/^\d{5,25}$/.test(channelId)) throw new UserError('Discord 채널 ID는 숫자만 입력하세요.');
     if (!who.discord_id) throw new UserError('Discord 계정으로 로그인한 사람만 채널을 연결할 수 있습니다.');
     need('GEMINI_API_KEY');
-    const channel = await discord(`/channels/${channelId}`);
-    if (!channel.guild_id || !READABLE.includes(channel.type)) throw new UserError('텍스트 채널이나 공개 스레드만 연결할 수 있습니다.');
-    // Bot이 볼 수 있는 채널이라도, 연결하는 사람이 직접 볼 수 없는 채널이면 막는다.
-    const denied = new UserError('내가 볼 수 있는 Discord 채널만 연결할 수 있습니다.');
-    const guild = await discord(`/guilds/${channel.guild_id}`);
-    const member = await discord(`/guilds/${channel.guild_id}/members/${who.discord_id}`).catch((e) => { throw e.missing ? denied : e; });
-    const place = [10, 11].includes(channel.type) ? await discord(`/channels/${channel.parent_id}`) : channel;
-    if (!canView(guild, member, place)) throw denied;
+    const channel = await visibleChannel(channelId, who.discord_id);
+    if (!channel) throw new UserError('내가 볼 수 있는 Discord 채널만 연결할 수 있습니다.');
     await rpc('link_discord', { p_id: projectId, p_user: who.user_id, p_channel: channelId, p_name: channel.name ?? '', p_guild: channel.guild_id });
   }
 

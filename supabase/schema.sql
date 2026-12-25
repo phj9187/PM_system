@@ -382,6 +382,8 @@ begin
   select array_agg(c.project_id) into ids from claimed c;
   return coalesce((select jsonb_agg(jsonb_build_object('project_id', d.project_id, 'channel_id', d.channel_id,
       'guild_id', d.guild_id, 'cursor', d.cursor, 'state', p.state,
+      'discord_id', (select i.provider_id from auth.identities i
+                     where i.user_id = d.linked_by and i.provider = 'discord' limit 1),
       'known', coalesce((select jsonb_agg(jsonb_build_object('kind', k.kind, 'title', k.title, 'status', k.status))
                          from (select * from public.proposals q where q.project_id = d.project_id
                                order by q.created_at desc limit 200) k), '[]')))

@@ -163,8 +163,9 @@ class SchemaTests(unittest.TestCase):
 
     def test_sync_claims_once_and_moves_cursor(self):
         self.link()
+        psql(f"insert into auth.identities values ('888', '{OWNER}', 'discord')")
         job, = json.loads(self.service(f"select public.sync_begin('{self.pid}')"))
-        self.assertEqual((job['channel_id'], job['cursor'], job['known']), ('123456', '', []))
+        self.assertEqual((job['channel_id'], job['cursor'], job['known'], job['discord_id'] in ('777', '888')), ('123456', '', [], True))
         self.assertEqual(self.service(f"select public.sync_begin('{self.pid}')"), '[]')
         self.assertEqual(self.propose(('task', '발표 자료'), ('goal', '베타 출시')), '2')
         self.assertEqual(self.propose(('task', '발표 자료')), '0')

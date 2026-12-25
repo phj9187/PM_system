@@ -18,7 +18,7 @@ function setup({who={},job={},messages=[],gemini,channel={},members={777:{user:{
     if(url.endsWith('/rpc/my_discord_access'))return json({user_id:'u1',member:true,owner:true,discord_id:'777',...who});
     if(url.endsWith('/rpc/check_cron_secret'))return json(body.p_secret==='good');
     if(url.endsWith('/rpc/link_discord'))return new Response('');
-    if(url.endsWith('/rpc/sync_begin'))return json([{project_id:PID,channel_id:'123456',guild_id:'900',cursor:'',state:STATE,known:[],...job}]);
+    if(url.endsWith('/rpc/sync_begin'))return json([{project_id:PID,channel_id:'123456',guild_id:'900',cursor:'',discord_id:'777',state:STATE,known:[],...job}]);
     if(url.endsWith('/rpc/sync_finish')){finished.push(body);return json(1)}
     if(url.includes('generativelanguage'))return gemini(url,body);
     const p=new URL(url),path=p.pathname.replace('/api/v10','');
@@ -67,6 +67,13 @@ test('과부하면 다음 모델로 넘어가고, 모두 실패하면 이유를 
   await bad.call({action:'sync',project_id:PID});assert.match(bad.finished[0].p_error,/Gemini가 지금 답하지 못했습니다/);
   let k=0;const key=setup({messages:[message('10','안녕')],gemini:()=>{k++;return new Response('{}',{status:400})}});
   await key.call({action:'sync',project_id:PID});assert.equal(k,1);assert.match(key.finished[0].p_error,/GEMINI_API_KEY/);
+});
+test('연결한 사람이 채널을 볼 수 없게 되면 Gemini로 보내지 않고 멈춘다',async()=>{
+  for(const opts of [{job:{discord_id:'404'}},{job:{discord_id:null}},{channel:{permission_overwrites:[{id:'900',type:0,allow:'0',deny:VIEW}]}}]){
+    const s=setup({messages:[message('10','안녕')],gemini:()=>assert.fail('부르면 안 됨'),...opts});
+    await s.call({action:'sync',project_id:PID});
+    assert.match(s.finished[0].p_error,/더 이상 이 채널을 볼 수 없어/);assert.deepEqual(s.finished[0].p_proposals,[]);
+  }
 });
 test('볼 수 있는 채널만, 팀장만 연결한다',async()=>{
   const body={action:'link',project_id:PID,channel_id:'123456'},gemini=answer({goals:[],tasks:[],conflicts:[]});
