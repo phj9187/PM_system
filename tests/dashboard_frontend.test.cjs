@@ -171,3 +171,20 @@ test('작업 상세는 상태와 기록을 저장하고, 결정은 정한 내용
   assert.equal(app.run('state.decisions[0].done'),true);
   assert.match(app.run('state.decisions[0].note'),/결정: 실내로 한다$/);
 });
+
+test('내 프로젝트 목록은 모든 프로젝트의 작업을 거르고 검색한다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{const next=structuredClone(state),t=(id,owner,end,status='예정')=>({id,title:id,start:iso(today()-5),end:iso(today()+end),owner,status,goal:'',predecessor:'',note:''});
+    next.tasks=[t('나중','민지',3),t('늦음','지은',-2),t('오늘','민지',0),t('끝','민지',-4,'완료'),t('미정','',1)];await save(next)})()`);
+  await app.run(`go('projects')`);await settle();
+  const names=()=>app.nodes.get('myWork').children.filter(b=>b.className==='fbTask').map(b=>b.children[1].children[0].textContent);
+  const pick=i=>{app.nodes.get('filters').children[i].onclick();return names()};
+  assert.deepEqual(names(),[]); // 이름이 없으면 미배정 작업을 내 일로 세지 않는다.
+  app.storage.set(app.run('meKey'),'민지');app.run('drawQueue()');
+  assert.deepEqual(names(),['오늘','나중']);
+  assert.deepEqual(pick(1),['늦음']);
+  assert.deepEqual(pick(2),['오늘']);
+  assert.deepEqual(pick(3),['늦음','오늘','미정','나중','끝']);
+  app.nodes.get('finder').value='지은';app.nodes.get('finder').oninput();
+  assert.deepEqual(names(),['늦음']);
+});
