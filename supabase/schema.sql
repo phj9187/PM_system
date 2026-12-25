@@ -44,7 +44,7 @@ create table if not exists public.project_invites (
   expires_at timestamptz not null
 );
 
--- 무료 요금제에는 자동 백업이 없어 최근 저장본 50개를 남긴다.
+-- 무료 요금제에는 자동 백업이 없어 최근 저장본을 남긴다(최대 50개, 프로젝트마다 약 5MB까지).
 create table if not exists public.project_history (
   project_id uuid not null references public.projects (id) on delete cascade,
   revision integer not null,
@@ -112,12 +112,24 @@ language sql stable security definer set search_path = '' as $$
                  where a.user_id = (select auth.uid()) and b.user_id = other);
 $$;
 
+-- 달력에 있는 날짜만 날짜로 바꾸고, 아니면 null을 돌려준다.
+create or replace function private.valid_day(t text) returns date
+language plpgsql immutable set search_path = '' as $$
+begin
+  if t is null or t !~ '^\d{4}-\d{2}-\d{2}$' then return null; end if;
+  return make_date(left(t, 4)::int, substr(t, 6, 2)::int, right(t, 2)::int);
+exception when datetime_field_overflow then
+  return null;
+end;
+$$;
+
 -- 형식 확인. 자세한 규칙(선행 작업 순환 등)은 앱이 확인하고, 여기서는 화면을 깨뜨릴 값과 과도한 크기를 막는다.
 create or replace function private.clean_state(s jsonb) returns jsonb
 language plpgsql immutable set search_path = '' as $$
 declare
   k text;
-  day constant text := '^\d{4}-\d{2}-\d{2}$';
+  first_day date;
+  last_day date;
 begin
   if s is null or jsonb_typeof(s) <> 'object' or s->'version' is distinct from '1'::jsonb
      or jsonb_typeof(s->'project') is distinct from 'object' then
@@ -131,7 +143,8 @@ begin
       raise exception '프로젝트 정보의 형식이 올바르지 않습니다.';
     end if;
   end loop;
-  if btrim(s->'project'->>'title') = '' or s->'project'->>'start' !~ day or s->'project'->>'end' !~ day then
+  if btrim(s->'project'->>'title') = '' or private.valid_day(s->'project'->>'start') is null
+     or private.valid_day(s->'project'->>'end') is null then
     raise exception '프로젝트 제목과 날짜를 확인하세요.';
   end if;
   foreach k in array array['goals', 'tasks', 'decisions'] loop
@@ -147,17 +160,35 @@ begin
          or jsonb_typeof(i->'id') is distinct from 'string'
          or jsonb_typeof(i->'title') is distinct from 'string'
          or case when k = 'tasks'
-              then coalesce(i->>'start', '') !~ day or coalesce(i->>'end', '') !~ day
+              then private.valid_day(i->>'start') is null or private.valid_day(i->>'end') is null
                    or coalesce(i->>'status', '') not in ('예정', '진행 중', '완료', '차단')
                    or jsonb_typeof(coalesce(i->'owner', '""')) <> 'string'
-              else coalesce(i->>'due', '') !~ day or jsonb_typeof(i->'done') is distinct from 'boolean' end
+              else private.valid_day(i->>'due') is null or jsonb_typeof(i->'done') is distinct from 'boolean' end
     ) then
       raise exception '항목 형식이 올바르지 않습니다.';
     end if;
   end loop;
+  -- 앱은 하루마다 눈금을 그린다. 기간이 지나치게 길면 팀원 모두의 화면이 멈추므로 앱과 같은 10년으로 막는다.
+  select min(d), max(d) into first_day, last_day from (
+    select private.valid_day(x->>f) as d
+    from (select s->'project' as x union all select jsonb_array_elements(s->'tasks')) items,
+         unnest(array['start', 'end']) f) days;
+  if last_day - first_day > 3650 then
+    raise exception '전체 시간 범위는 10년 이내여야 합니다.';
+  end if;
   return jsonb_build_object('version', 1, 'project', s->'project', 'goals', s->'goals',
                             'tasks', s->'tasks', 'decisions', s->'decisions');
 end;
+$$;
+
+-- 한 프로젝트가 무료 저장 공간(500MB)을 다 쓰지 못하게 이력을 줄인다. 방금 저장한 내용은 항상 남긴다.
+create or replace function private.trim_history(pid uuid, rev integer) returns void
+language sql set search_path = '' as $$
+  delete from public.project_history h using (
+    select o.revision, sum(pg_column_size(o.state)) over (order by o.revision desc) as total
+    from public.project_history o where o.project_id = pid) sizes
+   where h.project_id = pid and h.revision = sizes.revision and h.revision < rev
+     and (h.revision <= rev - 50 or sizes.total > 5000000);
 $$;
 
 -- 처음 로그인하면 Discord 표시 이름으로 프로필을 만든다 ---------------------------
@@ -193,8 +224,8 @@ declare
   pid uuid;
 begin
   if uid is null then raise exception '로그인이 필요합니다.'; end if;
-  if (select count(*) from public.projects p where p.created_by = uid) >= 50 then
-    raise exception '프로젝트는 50개까지 만들 수 있습니다.';
+  if (select count(*) from public.projects p where p.created_by = uid) >= 20 then
+    raise exception '프로젝트는 20개까지 만들 수 있습니다.';
   end if;
   clean := private.clean_state(p_state);
   insert into public.projects (state, created_by, updated_by) values (clean, uid, uid) returning id into pid;
@@ -223,7 +254,7 @@ begin
     raise exception '다른 팀원이 먼저 저장했습니다.' using errcode = 'PM409';
   end if;
   insert into public.project_history (project_id, revision, state, saved_by) values (p_id, rev, clean, uid);
-  delete from public.project_history h where h.project_id = p_id and h.revision <= rev - 50;
+  perform private.trim_history(p_id, rev);
   return clean || jsonb_build_object('revision', rev);
 end;
 $$;
@@ -275,6 +306,10 @@ begin
   delete from public.project_members m
    where m.project_id = p_id and m.user_id = p_user and m.role <> 'owner';
   if not found then raise exception '팀장이거나 이미 나간 팀원입니다.'; end if;
+  -- 내보낸 사람이 전에 받은 링크로 다시 들어오지 못하게 초대 링크도 취소한다.
+  if p_user is distinct from (select auth.uid()) then
+    delete from public.project_invites i where i.project_id = p_id;
+  end if;
 end;
 $$;
 
@@ -327,7 +362,7 @@ begin
   update public.projects p set state = cur, revision = p.revision + 1, updated_by = uid, updated_at = now()
    where p.id = prop.project_id returning p.revision into rev;
   insert into public.project_history (project_id, revision, state, saved_by) values (prop.project_id, rev, cur, uid);
-  delete from public.project_history h where h.project_id = prop.project_id and h.revision <= rev - 50;
+  perform private.trim_history(prop.project_id, rev);
   update public.proposals p set status = 'accepted', decided_by = uid, decided_at = now() where p.id = prop.id;
   return cur || jsonb_build_object('revision', rev);
 end;

@@ -65,7 +65,7 @@ globalThis.PMCloud=(()=>{
     if(user){user=null;profile=null;onChange()}
   }
   const withRevision=row=>({...row.state,revision:row.revision});
-  const missing=()=>new Error('프로젝트를 찾을 수 없거나 팀원이 아닙니다. 목록에서 다시 선택하세요.');
+  const missing=()=>Object.assign(new Error('프로젝트를 찾을 수 없거나 팀원이 아닙니다. 목록에서 다시 선택하세요.'),{missing:true});
   async function request(path,options={},initialState){
     const body=options.body?JSON.parse(options.body):null,read=(options.method||'GET')==='GET';
     if(path==='projects'){
