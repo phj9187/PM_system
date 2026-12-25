@@ -4,6 +4,6 @@
 // 비밀 키(sb_secret_…, service_role)와 Discord Client Secret은 절대 여기에 넣지 않는다.
 // 비워 두면 기존처럼 코랩·로컬 서버 저장 방식으로 동작한다.
 globalThis.PM_CONFIG={
-  supabaseUrl:'',   // 예: https://abcdefgh.supabase.co
-  supabaseKey:''    // 예: sb_publishable_…
+  supabaseUrl:'https://mqblbiwvzmvqwlhageky.supabase.co',
+  supabaseKey:'sb_publishable_2EzIOJnkgwbgyYfQwwSdjQ_RVRHRBSX'
 };
