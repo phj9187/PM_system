@@ -1,0 +1,48 @@
+# main에 합쳐진 앱 화면을 GitHub Pages(고정 주소)에 올린다.
+# dashboard/config.js에 Supabase 연결 정보가 있을 때만 올린다. 팀 데이터는 올리지 않는다.
+name: Publish app
+on:
+  push:
+    branches: [main]
+    paths: ['dashboard/**', '.github/workflows/publish-app.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.config.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: config
+        run: |
+          if grep -qE "supabaseUrl:'https://" dashboard/config.js && grep -qE "supabaseKey:'sb_publishable_" dashboard/config.js; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::dashboard/config.js에 Supabase 연결 정보가 없어 올리지 않았습니다."
+          fi
+      - if: steps.config.outputs.ready == 'true'
+        run: |
+          mkdir site
+          cd dashboard
+          cp -r index.html app.js cloud.js config.js sw.js manifest.webmanifest icon.svg vendor ../site/
+      - if: steps.config.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    if: needs.build.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

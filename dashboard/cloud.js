@@ -1,0 +1,108 @@
+'use strict';
+// Supabase 연결: Discord 로그인, 프로젝트 저장, 팀원·초대. config.js에 연결 정보가 있을 때만 켜진다.
+// 앱 화면(app.js)은 서버 방식과 같은 경로(projects, projects/<id>/state)로 요청하고, 여기서 Supabase 호출로 바꾼다.
+globalThis.PMCloud=(()=>{
+  const config=globalThis.PM_CONFIG||{};
+  const enabled=!!(config.supabaseUrl&&config.supabaseKey)&&location.protocol!=='file:';
+  const RETURN_KEY='pm-system-return';
+  let client=null,user=null,profile=null,onChange=()=>{};
+
+  // 공개하면 안 되는 키를 실수로 넣었을 때 그대로 쓰지 않는다.
+  function isSecretKey(key){
+    if(key.startsWith('sb_secret_'))return true;
+    try{return JSON.parse(atob(key.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role==='service_role'}catch(_){return false}
+  }
+  function loadLibrary(){
+    return new Promise((resolve,reject)=>{
+      const s=document.createElement('script');
+      s.src='vendor/supabase.js';s.onload=resolve;
+      s.onerror=()=>reject(new Error('로그인 기능을 불러오지 못했습니다. 인터넷 연결을 확인하고 새로고침하세요.'));
+      document.head.append(s);
+    });
+  }
+  function unwrap({data,error}){
+    if(!error)return data;
+    if(error.code==='PM409')throw Object.assign(new Error(error.message),{conflict:true});
+    if(/fetch|network/i.test(error.message||''))throw new Error('저장소에 연결하지 못했습니다. 인터넷 연결을 확인하세요.');
+    if(error.code==='PGRST301'||error.code==='PGRST303'||error.code==='42501')throw new Error('로그인이 만료되었습니다. 다시 로그인하세요.');
+    throw new Error(error.message||'요청에 실패했습니다.');
+  }
+  // 로그인에 실패하고 돌아오면 주소에 error가 붙는다. 읽고 나서 주소를 정리한다.
+  function takeLoginError(){
+    const query=new URLSearchParams(location.search),hash=new URLSearchParams(location.hash.replace(/^#/,''));
+    const code=query.get('error')||hash.get('error');
+    if(!code)return '';
+    history.replaceState(null,'',location.pathname);
+    return code==='access_denied'?'Discord 로그인을 취소했습니다.':'Discord 로그인에 실패했습니다. 잠시 후 다시 시도하세요. ('+(query.get('error_description')||hash.get('error_description')||code)+')';
+  }
+  async function setUser(next){
+    user=next;profile=null;
+    if(!user)return;
+    profile=unwrap(await client.from('profiles').select('id,name').eq('id',user.id).maybeSingle());
+    if(!profile)throw new Error('프로필을 찾지 못했습니다. supabase/schema.sql을 실행했는지 확인하세요.');
+  }
+  async function start(changed){
+    onChange=changed;
+    if(isSecretKey(config.supabaseKey))throw new Error('config.js에 비밀 키가 들어 있습니다. Publishable key로 바꾸고, 노출된 비밀 키는 Supabase에서 폐기하세요.');
+    const loginError=takeLoginError();
+    await loadLibrary();
+    client=globalThis.supabase.createClient(config.supabaseUrl,config.supabaseKey,{auth:{flowType:'pkce',detectSessionInUrl:true,persistSession:true,autoRefreshToken:true}});
+    const {data,error}=await client.auth.getSession(); // 로그인하고 돌아온 주소의 code도 여기서 처리된다.
+    if(new URLSearchParams(location.search).has('code'))history.replaceState(null,'',location.pathname);
+    await setUser(data.session?data.session.user:null);
+    if(user){const back=sessionStorage.getItem(RETURN_KEY);sessionStorage.removeItem(RETURN_KEY);if(back&&!location.hash)history.replaceState(null,'',location.pathname+back)}
+    // 다른 탭에서 로그아웃했거나 로그인이 만료되면 로그인 화면으로 돌아간다.
+    client.auth.onAuthStateChange(event=>{if(event==='SIGNED_OUT'&&user){user=null;profile=null;onChange()}});
+    return loginError||(error?'로그인을 마치지 못했습니다. 다시 시도하세요.':'');
+  }
+  async function login(){
+    if(location.hash)sessionStorage.setItem(RETURN_KEY,location.hash); // 초대 링크로 왔다면 로그인 뒤 이어서 처리한다.
+    const {error}=await client.auth.signInWithOAuth({provider:'discord',options:{redirectTo:location.origin+location.pathname}});
+    if(error)throw new Error(error.message);
+  }
+  async function logout(){
+    await client.auth.signOut({scope:'local'});
+    if(user){user=null;profile=null;onChange()}
+  }
+  const withRevision=row=>({...row.state,revision:row.revision});
+  const missing=()=>new Error('프로젝트를 찾을 수 없거나 팀원이 아닙니다. 목록에서 다시 선택하세요.');
+  async function request(path,options={},initialState){
+    const body=options.body?JSON.parse(options.body):null,read=(options.method||'GET')==='GET';
+    if(path==='projects'){
+      if(read)return unwrap(await client.from('projects').select('id,state,revision').order('created_at')).map(p=>({id:p.id,state:withRevision(p)}));
+      const state=initialState();if(body&&body.title)state.project.title=body.title;
+      return unwrap(await client.rpc('create_project',{p_state:state}));
+    }
+    const m=/^projects\/([^/]+)\/state$/.exec(path),id=m&&decodeURIComponent(m[1]);
+    if(!id||!/^[0-9a-f-]{36}$/.test(id))throw missing();
+    if(!read)return unwrap(await client.rpc('save_project',{p_id:id,p_state:body.state,p_revision:body.revision}));
+    const row=unwrap(await client.from('projects').select('state,revision').eq('id',id).maybeSingle());
+    if(!row)throw missing();
+    return withRevision(row);
+  }
+  async function revision(id){
+    const row=unwrap(await client.from('projects').select('revision').eq('id',id).maybeSingle());
+    if(!row)throw missing();
+    return row.revision;
+  }
+  async function team(id){
+    const [members,invite]=await Promise.all([
+      client.from('project_members').select('user_id,role,profiles(name)').eq('project_id',id).order('joined_at'),
+      client.from('project_invites').select('code,expires_at').eq('project_id',id).maybeSingle()]);
+    const live=unwrap(invite);
+    return {members:unwrap(members).map(m=>({id:m.user_id,role:m.role,name:m.profiles?m.profiles.name:'이름 없음',me:m.user_id===user.id})),
+      invite:live&&Date.parse(live.expires_at)>Date.now()?live:null};
+  }
+  async function rename(name){
+    name=(name||'').trim();
+    if(!name||name.length>100)throw new Error('이름은 1~100자로 입력하세요.');
+    unwrap(await client.from('profiles').update({name}).eq('id',user.id));
+    profile={...profile,name};
+  }
+  return {enabled,start,login,logout,request,revision,team,rename,
+    createInvite:async id=>unwrap(await client.rpc('create_invite',{p_id:id})),
+    revokeInvite:async id=>unwrap(await client.rpc('revoke_invite',{p_id:id})),
+    join:async code=>unwrap(await client.rpc('join_project',{p_code:code})),
+    removeMember:async(id,member)=>unwrap(await client.rpc('remove_member',{p_id:id,p_user:member})),
+    get signedIn(){return !!user},get userId(){return user?user.id:''},get name(){return profile?profile.name:''}};
+})();
