@@ -65,7 +65,7 @@ globalThis.PMCloud=(()=>{
     if(user){user=null;profile=null;onChange()}
   }
   const withRevision=row=>({...row.state,revision:row.revision});
-  const missing=()=>new Error('프로젝트를 찾을 수 없거나 팀원이 아닙니다. 목록에서 다시 선택하세요.');
+  const missing=()=>Object.assign(new Error('프로젝트를 찾을 수 없거나 팀원이 아닙니다. 목록에서 다시 선택하세요.'),{missing:true});
   async function request(path,options={},initialState){
     const body=options.body?JSON.parse(options.body):null,read=(options.method||'GET')==='GET';
     if(path==='projects'){
@@ -73,12 +73,43 @@ globalThis.PMCloud=(()=>{
       const state=initialState();if(body&&body.title)state.project.title=body.title;
       return unwrap(await client.rpc('create_project',{p_state:state}));
     }
-    const m=/^projects\/([^/]+)\/state$/.exec(path),id=m&&decodeURIComponent(m[1]);
+    const m=/^projects\/([^/]+)\/(state|inbox)$/.exec(path),id=m&&decodeURIComponent(m[1]);
     if(!id||!/^[0-9a-f-]{36}$/.test(id))throw missing();
+    if(m[2]==='inbox')return read?inbox(id):inboxAction(id,body);
     if(!read)return unwrap(await client.rpc('save_project',{p_id:id,p_state:body.state,p_revision:body.revision}));
     const row=unwrap(await client.from('projects').select('state,revision').eq('id',id).maybeSingle());
     if(!row)throw missing();
     return withRevision(row);
+  }
+  // Discord 제안함. 채널 연결과 수집은 Supabase의 discord-sync 기능이, 추가·거절은 데이터베이스 함수가 처리한다.
+  async function inbox(id){
+    const [link,rows]=await Promise.all([
+      client.from('project_discord').select('channel_id,channel_name,last_sync,last_error,syncing_until').eq('project_id',id).maybeSingle(),
+      client.from('proposals').select('id,kind,status,title,fields,evidence,decided_at').eq('project_id',id).order('created_at',{ascending:false}).limit(300)]);
+    const d=unwrap(link)||{},all=unwrap(rows).reverse(),handled=c=>c.status==='proposed'?'':c.decided_at||'';
+    return {discord_ready:true,channel_id:d.channel_id||'',channel_name:d.channel_name||'',last_sync:d.last_sync||'',last_error:d.last_error||'',
+      syncing:!!d.syncing_until&&Date.parse(d.syncing_until)>Date.now(),
+      candidates:all.filter(c=>c.kind!=='conflict').sort((a,b)=>handled(a).localeCompare(handled(b))),
+      conflicts:all.filter(c=>c.kind==='conflict').map(c=>({id:c.id,status:c.status,summary:c.title,evidence:c.evidence}))};
+  }
+  async function discordSync(body){
+    const {data}=await client.auth.getSession();
+    if(!data.session)throw new Error('로그인이 만료되었습니다. 다시 로그인하세요.');
+    let r;
+    try{r=await fetch(config.supabaseUrl+'/functions/v1/discord-sync',{method:'POST',headers:{'Content-Type':'application/json',apikey:config.supabaseKey,Authorization:'Bearer '+data.session.access_token},body:JSON.stringify(body)})}
+    catch(_){throw new Error('대화 수집 기능에 연결하지 못했습니다. 잠시 후 다시 시도하세요.')}
+    const answer=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(answer.error||'대화 수집 기능이 응답하지 않습니다. 잠시 후 다시 시도하세요.');
+    return answer;
+  }
+  async function inboxAction(id,body){
+    let state=null;
+    if(body.action==='accept')state=unwrap(await client.rpc('accept_proposal',{p_proposal:body.id,p_item:body.item}));
+    else if(body.action==='reject'||body.action==='resolve_conflict')unwrap(await client.rpc('close_proposal',{p_proposal:body.id}));
+    else if(body.action==='link'&&!body.channel_id)unwrap(await client.rpc('unlink_discord',{p_id:id}));
+    else if(body.action==='link'||body.action==='sync')await discordSync({action:body.action,project_id:id,channel_id:body.channel_id});
+    const view=await inbox(id);
+    return body.action==='accept'||body.action==='reject'?{state,inbox:view}:view;
   }
   async function revision(id){
     const row=unwrap(await client.from('projects').select('revision').eq('id',id).maybeSingle());

@@ -17,6 +17,7 @@ jobs:
       - run: node --check dashboard/app.js
       - run: node --check dashboard/cloud.js
       - run: node --test tests/dashboard_frontend.test.cjs
+      - run: node --experimental-strip-types --test tests/discord_sync.test.mjs
   supabase-schema:
     runs-on: ubuntu-latest
     services:

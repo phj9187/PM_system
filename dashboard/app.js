@@ -115,21 +115,25 @@ let inbox=null,inboxTimer=null,inboxPid=null,seenProposed=null;
 const inboxPath=()=>'projects/'+encodeURIComponent(projectId)+'/inbox';
 const post=(path,body)=>request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
 function kst(s){if(!s)return '';const d=new Date(s);return isNaN(d)?s:d.toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'})}
-async function loadInbox(){if(localMode||cloudMode||!projectId){inbox=null;renderInbox();return}const pid=projectId;try{const data=await request(inboxPath());if(pid!==projectId)return;setInbox(data)}catch(e){$('chatStatus').textContent=e.message}scheduleInbox()}
+async function loadInbox(){if(localMode||!projectId){inbox=null;renderInbox();return}const pid=projectId;try{const data=await request(inboxPath());if(pid!==projectId)return;setInbox(data)}catch(e){$('chatStatus').textContent=e.message}scheduleInbox()}
 function setInbox(data){inbox=data;const proposed=inbox.candidates.filter(c=>c.status==='proposed');if(seenProposed!==null&&inboxPid===projectId){const fresh=proposed.filter(c=>!seenProposed.has(c.id));if(fresh.length)toast('Discord 대화에서 새 제안 '+fresh.length+'개를 찾았습니다. 처음 창에서 추가할지 정해 주세요.')}seenProposed=new Set(proposed.map(c=>c.id));inboxPid=projectId;renderInbox()}
-function scheduleInbox(){clearTimeout(inboxTimer);if(localMode||cloudMode||!projectId)return;inboxTimer=setTimeout(loadInbox,inbox&&inbox.syncing?3000:30000)}
-function renderInbox(){const panel=$('inboxPanel'),setup=$('discordSetup');if(!panel)return;if(localMode||cloudMode||!inbox){panel.classList.add('hidden');setup.classList.add('hidden');$('chatStatus').textContent=localMode?'파일 직접 실행에서는 연결할 수 없습니다':cloudMode?'대화 자동 인식은 다음 단계에서 이 앱에 연결됩니다':'연결 전';return}
+function scheduleInbox(){clearTimeout(inboxTimer);if(localMode||!projectId)return;inboxTimer=setTimeout(loadInbox,inbox&&inbox.syncing?3000:30000)}
+function renderInbox(){const panel=$('inboxPanel'),setup=$('discordSetup');if(!panel)return;if(localMode||!inbox){panel.classList.add('hidden');setup.classList.add('hidden');$('chatStatus').textContent=localMode?'파일 직접 실행에서는 연결할 수 없습니다':'연결 전';return}
 panel.classList.remove('hidden');setup.classList.remove('hidden');if(document.activeElement!==$('channelId'))$('channelId').value=inbox.channel_id;
-const status=!inbox.discord_ready?'앱 서버에 Discord·Gemini 보안 비밀이 없습니다':!inbox.channel_id?'채널 연결 전':inbox.syncing?'가져오는 중… (1~2분)':inbox.last_error?'가져오기 실패: '+inbox.last_error:inbox.last_sync?'연결됨 · 마지막 확인 '+kst(inbox.last_sync)+' · 10분마다 새 대화 확인':'연결됨 · 아직 가져오기 전';$('chatStatus').textContent=status;$('chatLink').textContent='팀 채팅 · Discord ('+(inbox.channel_id?'연결됨':'연결 전')+')';$('syncDiscord').disabled=!!inbox.syncing;
+const status=!inbox.discord_ready?'앱 서버에 Discord·Gemini 보안 비밀이 없습니다':!inbox.channel_id?'채널 연결 전':inbox.syncing?'가져오는 중… (1~2분)':inbox.last_error?'가져오기 실패: '+inbox.last_error:inbox.last_sync?(inbox.channel_name?'#'+inbox.channel_name+' ':'')+'연결됨 · 마지막 확인 '+kst(inbox.last_sync)+' · 10분마다 새 대화 확인':'연결됨 · 아직 가져오기 전';$('chatStatus').textContent=status;$('chatLink').textContent='팀 채팅 · Discord ('+(inbox.channel_id?'연결됨':'연결 전')+')';$('syncDiscord').disabled=!!inbox.syncing;
 const proposed=inbox.candidates.filter(c=>c.status==='proposed').sort((a,b)=>(a.kind===b.kind?0:a.kind==='task'?-1:1)||(a.fields.due||'9').localeCompare(b.fields.due||'9'));$('inboxCount').textContent=proposed.length;const list=$('inboxList');list.replaceChildren();
 for(const c of proposed){const row=el('div','cand'),info=el('div');info.append(el('b','',c.title));const f=c.fields||{},meta=[f.due&&'기한 '+f.due,f.owner_hint&&'담당 '+f.owner_hint].filter(Boolean).join(' · ');if(meta)info.append(el('div','meta',meta));if(f.description)info.append(el('div','meta',f.description));for(const e of (c.evidence||[]).slice(0,2)){if(!/^https:\/\/discord\.com\//.test(e.url||''))continue;const a=el('a','','대화 보기');a.href=e.url;a.target='_blank';a.rel='noopener';info.append(a,document.createTextNode(' '))}
 const acts=el('div','acts'),ok=el('button','primary','추가'),no=el('button','','거절');ok.onclick=()=>decide(c,'accept');no.onclick=()=>decide(c,'reject');acts.append(ok,no);row.append(el('span','kind'+(c.kind==='goal'?' goal':''),c.kind==='goal'?'목표':'할 일'),info,acts);list.append(row)}
 if(!proposed.length)list.append(el('p','muted',inbox.channel_id?'지금 확인할 제안이 없습니다.':'Discord 채널을 연결하면 대화에서 찾은 할 일이 여기에 뜹니다.'));
 const handled=inbox.candidates.filter(c=>c.status!=='proposed').slice(-3).reverse();for(const c of handled)list.append(el('div','done-line',(c.status==='accepted'?'추가함 · ':'거절함 · ')+c.title));
-const cl=$('conflictList');cl.replaceChildren();inbox.conflicts.forEach((c,i)=>{if(c.status==='resolved')return;const box=el('div','conflict');box.append(el('b','','확인 필요 · '),document.createTextNode(c.summary+' '));const ev=(c.evidence||[])[0];if(ev&&/^https:\/\/discord\.com\//.test(ev.url)){const a=el('a','','대화 보기');a.href=ev.url;a.target='_blank';a.rel='noopener';box.append(a,document.createTextNode(' '))}const done=el('button','','확인함');done.onclick=async()=>{try{setInbox(await post(inboxPath(),{action:'resolve_conflict',index:i}))}catch(e){toast(e.message)}};box.append(done);cl.append(box)});
+const cl=$('conflictList');cl.replaceChildren();inbox.conflicts.forEach((c,i)=>{if(c.status==='resolved')return;const box=el('div','conflict');box.append(el('b','','확인 필요 · '),document.createTextNode(c.summary+' '));const ev=(c.evidence||[])[0];if(ev&&/^https:\/\/discord\.com\//.test(ev.url)){const a=el('a','','대화 보기');a.href=ev.url;a.target='_blank';a.rel='noopener';box.append(a,document.createTextNode(' '))}const done=el('button','','확인함');done.onclick=async()=>{try{setInbox(await post(inboxPath(),{action:'resolve_conflict',index:i,id:c.id}))}catch(e){toast(e.message)}};box.append(done);cl.append(box)});
 const n=proposed.length,alert=$('discordAlert');if(alert){alert.classList.toggle('hidden',!n);alert.textContent='Discord 제안 '+n+'개 · 처음 창에서 추가할지 정하기'}}
-async function decide(c,action){try{const r=await post(inboxPath(),{action,id:c.id});seenProposed?.delete(c.id);setInbox(r.inbox);if(r.state){state=r.state;render()}toast(action==='accept'?(c.kind==='goal'?'목표':'작업')+'로 추가했습니다: '+c.title:'거절했습니다. 같은 제안은 다시 뜨지 않습니다.')}catch(e){toast(e.message);loadInbox()}}
-$('linkChannel').onclick=async()=>{const v=$('channelId').value.trim().replace(/^.*\/(\d+)\/?$/,'$1');try{setInbox(await post(inboxPath(),{action:'link',channel_id:v}));toast(v?'채널을 연결했습니다. 지금 가져오기를 누르거나 10분 뒤 자동 확인을 기다리세요.':'채널 연결을 해제했습니다.')}catch(e){toast(e.message)}};
+// 제안을 목표·작업 모양으로 바꾼다. 서버 방식에서는 dashboard/inbox.py의 to_item이 같은 일을 한다.
+function proposalItem(c){const f=c.fields||{},links=(c.evidence||[]).slice(0,3).map(e=>e.url).filter(Boolean),note=[f.description,links.length&&'Discord 대화에서 추가 · 근거:',...links].filter(Boolean).join('\n').slice(0,3000),now=iso(today());
+if(c.kind==='goal')return {title:c.title,note,done:false,due:f.due||state.project.end};
+const end=f.due||iso(today()+7);return {title:c.title,note,start:end<now?end:now,end,owner:f.owner_hint||'',status:'예정',predecessor:'',goal:state.goals.some(g=>g.id===f.parent_goal_id)?f.parent_goal_id:''}}
+async function decide(c,action){try{const r=await post(inboxPath(),{action,id:c.id,...(cloudMode&&action==='accept'?{item:proposalItem(c)}:{})});seenProposed?.delete(c.id);setInbox(r.inbox);if(r.state){state=r.state;render()}toast(action==='accept'?(c.kind==='goal'?'목표로':'작업으로')+' 추가했습니다: '+c.title:'거절했습니다. 같은 제안은 다시 뜨지 않습니다.')}catch(e){toast(e.message);loadInbox()}}
+$('linkChannel').onclick=async()=>{const v=$('channelId').value.trim().replace(/^.*\/(\d+)\/?$/,'$1');try{setInbox(await post(inboxPath(),{action:'link',channel_id:v}));scheduleInbox();toast(v?cloudMode?'채널을 연결했습니다. 최근 대화를 살펴보고 있습니다.':'채널을 연결했습니다. 지금 가져오기를 누르거나 10분 뒤 자동 확인을 기다리세요.':'채널 연결을 해제했습니다.')}catch(e){toast(e.message)}};
 $('syncDiscord').onclick=async()=>{try{setInbox(await post(inboxPath(),{action:'sync'}));scheduleInbox()}catch(e){toast(e.message)}};
 $('discordAlert').onclick=()=>go('home');
 
@@ -157,7 +161,10 @@ async function checkRemote(){
     const next=await request('projects/'+encodeURIComponent(pid)+'/state');
     if(pid!==projectId||busy||!state||next.revision<=state.revision)return;
     applyRemote(next);$('saved').textContent='다른 팀원이 바꾼 내용을 반영했습니다 · '+new Date().toLocaleTimeString('ko-KR');
-  }catch(_){/* 잠시 끊긴 연결은 다음 확인 때 다시 시도한다. */}finally{watching=false}
+  }catch(e){
+    // 내보내졌으면 보던 내용을 치우고 목록으로 돌아간다. 잠시 끊긴 연결은 다음 확인 때 다시 시도한다.
+    if(e.missing&&pid===projectId){for(const id of ['editor','listing'])$(id).close();toast('이 프로젝트의 팀원이 아니어서 목록으로 돌아왔습니다.');go('projects')}
+  }finally{watching=false}
 }
 async function acceptInvite(code){
   try{const pid=await cloud.join(code);toast('프로젝트에 참여했습니다.');return go('home',pid)}
@@ -176,7 +183,7 @@ function renderTeam(){
     const row=el('div','list-item');row.append(el('span','',m.name+(m.role==='owner'?' · 팀장':'')+(m.me?' (나)':'')));
     if(m.role!=='owner'&&(owner||m.me)){
       const b=el('button','danger',m.me?'나가기':'내보내기');
-      b.onclick=async()=>{if(!confirm(m.me?'이 프로젝트에서 나갈까요? 다시 들어오려면 초대 링크가 필요합니다.':m.name+' 님을 내보낼까요? 이 프로젝트를 더 볼 수 없게 됩니다.'))return;try{await cloud.removeMember(projectId,m.id);if(m.me)return go('projects');await loadTeam()}catch(e){toast(e.message)}};
+      b.onclick=async()=>{if(!confirm(m.me?'이 프로젝트에서 나갈까요? 다시 들어오려면 초대 링크가 필요합니다.':m.name+' 님을 내보낼까요? 이 프로젝트를 더 볼 수 없게 되고, 지금 초대 링크도 취소됩니다.'))return;try{await cloud.removeMember(projectId,m.id);if(m.me)return go('projects');await loadTeam()}catch(e){toast(e.message)}};
       row.append(b);
     }
     $('teamList').append(row);
