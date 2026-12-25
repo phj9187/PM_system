@@ -47,11 +47,13 @@ Supabase 화면 위쪽 **Connect**에서 Project URL과 Publishable key를 복�
 
 - 무료 요금제는 일주일 동안 아무도 쓰지 않으면 잠시 멈춥니다(데이터는 유지). 자동 백업이 없어서 프로젝트마다 최근 저장본을 최대 50개(약 5MB)까지 `project_history` 표에 남깁니다. 중요한 시점에는 **백업 저장**도 해 두세요.
 - Discord 계정이 있으면 누구나 로그인하고 자기 프로젝트를 만들 수 있습니다. 다른 팀의 프로젝트는 보이지 않습니다.
-- Discord 대화 자동 인식은 아직 코랩·로컬 서버에서만 동작합니다.
+- Discord 대화 자동 인식은 [따로 켭니다](discord-proposals-setup.md).
 
 ## 시험 방법
 
 ```sh
 # 접근 권한: 빈 시험용 Postgres에서만 실행
 PM_TEST_DATABASE_URL=postgres://postgres:pw@127.0.0.1:5432/postgres python -m unittest tests.test_supabase_schema -v
+# Discord 수집 기능: 인터넷 연결 없이 가짜 응답으로 실행
+node --experimental-strip-types --test tests/discord_sync.test.mjs
 ```
