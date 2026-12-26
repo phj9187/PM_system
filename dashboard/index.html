@@ -79,12 +79,12 @@ summary{cursor:pointer;font-size:12.5px;color:var(--muted);margin-bottom:8px}#mi
 /* 목록 화면 */
 .home{max-width:1020px;margin:0 auto;padding:28px 20px 60px}.home .panel{margin-top:14px}
 #account{display:inline-flex;align-items:center}
-/* 내 계정: 오른쪽에서 밀려 나오는 사이드바 */
-#accountDialog{position:fixed;inset:0 0 0 auto;margin:0;width:min(380px,88vw);height:100dvh;max-height:none;border:0;border-left:1px solid var(--line);border-radius:18px 0 0 18px;padding:20px 22px calc(24px + env(safe-area-inset-bottom));overflow-y:auto;box-shadow:-12px 0 32px #0f172a29;transform:translateX(100%);transition:transform .22s ease-out,display .22s allow-discrete,overlay .22s allow-discrete}
-#accountDialog[open]{transform:none}#accountDialog::backdrop{opacity:0;transition:opacity .22s,display .22s allow-discrete,overlay .22s allow-discrete}#accountDialog[open]::backdrop{opacity:1}
-@starting-style{#accountDialog[open]{transform:translateX(100%)}#accountDialog[open]::backdrop{opacity:0}}
-@media(prefers-reduced-motion:reduce){#accountDialog,#accountDialog::backdrop{transition:none}}
-#accountDialog h2{margin:0}#accountDialog section{margin-top:16px}#accountDialog section+section,#accountLogin{border-top:1px solid var(--line);padding-top:16px}#accountDialog #accountLogin{margin-top:16px}#accountLogin section:first-child{margin-top:0}#accountLogin h2{margin-bottom:8px}#saveName{margin-top:6px}#accountLogin .facts{grid-template-columns:auto minmax(0,1fr);gap:12px 24px}
+/* 내 계정, 프로젝트 설정: 오른쪽에서 밀려 나오는 사이드바 */
+.drawer{position:fixed;inset:0 0 0 auto;margin:0;width:min(380px,88vw);height:100dvh;max-height:none;border:0;border-left:1px solid var(--line);border-radius:18px 0 0 18px;padding:20px 22px calc(24px + env(safe-area-inset-bottom));overflow-y:auto;box-shadow:-12px 0 32px #0f172a29;transform:translateX(100%);transition:transform .22s ease-out,display .22s allow-discrete,overlay .22s allow-discrete}
+.drawer[open]{transform:none}.drawer::backdrop{opacity:0;transition:opacity .22s,display .22s allow-discrete,overlay .22s allow-discrete}.drawer[open]::backdrop{opacity:1}
+@starting-style{.drawer[open]{transform:translateX(100%)}.drawer[open]::backdrop{opacity:0}}
+@media(prefers-reduced-motion:reduce){.drawer,.drawer::backdrop{transition:none}}
+.drawer h2{margin:0}.drawer h3{margin:0 0 6px;font-size:13px}.drawer section{margin-top:16px}.drawer section+section,#accountLogin{border-top:1px solid var(--line);padding-top:16px}#accountDialog #accountLogin{margin-top:16px}#accountLogin section:first-child{margin-top:0}#accountLogin h2{margin-bottom:8px}#saveName{margin-top:6px}.home-head{align-items:flex-start}.home-head h1{min-width:0;overflow-wrap:anywhere}.home-head button{flex:none}#projectDialog .discord-setup label{flex:1 0 100%;margin:0}#projectDialog #inviteLink{width:100%}#accountLogin .facts{grid-template-columns:auto minmax(0,1fr);gap:12px 24px}
 .entry-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0 14px}
 .entry{display:flex;flex-direction:column;gap:4px;text-align:left;padding:18px 20px;border:1px solid var(--line);border-radius:16px;background:#fff;box-shadow:var(--shadow);min-width:0;font-weight:400}button.entry:hover{border-color:#a5b4fc;background:#fff;box-shadow:0 4px 12px #4f46e51a}.entry b{font-size:17px;color:var(--ink);overflow-wrap:anywhere}.entry .eyebrow{font-size:12px;color:var(--muted)}
 .purpose-line{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
@@ -103,7 +103,7 @@ dialog{border:1px solid var(--line);border-radius:18px;width:min(560px,94vw);max
 form{display:grid;gap:12px}#fields{display:grid;gap:12px}label{display:grid;gap:4px;font-size:12.5px;font-weight:600;color:var(--text)}
 input,textarea,select{border:1px solid #cbd5e1;border-radius:10px;padding:8px 11px;width:100%;background:#fff;color:var(--ink);font-weight:400;font-size:14px}input[type=checkbox]{width:20px;height:20px;padding:0}textarea{resize:vertical;min-height:74px}
 .form-actions{display:flex;justify-content:space-between;gap:10px;margin-top:6px}.detail-info{background:var(--soft);padding:8px 12px;border-radius:8px;font-size:12px}
-.toast{position:fixed;bottom:26px;left:50%;transform:translateX(-50%);padding:10px 18px;background:var(--ink);color:#fff;border-radius:99px;z-index:60;max-width:92vw;font-weight:500}
+.toast{position:fixed;inset:auto auto 26px 50%;margin:0;border:0;transform:translateX(-50%);padding:10px 18px;background:var(--ink);color:#fff;border-radius:99px;z-index:60;max-width:92vw;font-weight:500}
 @media(max-width:1100px){.split{grid-template-columns:310px minmax(0,1fr)}}
 /* 휴대폰: 위에 정보, 내리면 타임라인이 이어진다 */
 @media(max-width:859px){
@@ -139,7 +139,7 @@ body{background:#f5f7fb;word-break:keep-all}
 .ico+span::before{content:"\2060"}
 @media(max-width:859px){.wide{display:none}.toolbar{padding:8px 10px;gap:7px 8px}.sides{gap:4px 8px}.toolbar .goal-pill{max-width:120px}}
 .world.overview.narrow .task{padding:3px 4px;border-left-width:3px}.world.overview.narrow .task b{font-size:11.5px}.world.overview.narrow .task .ico{width:11px;height:11px;margin-right:2px;vertical-align:-1px}
-@media(max-width:859px){.in-project header{position:sticky;padding-right:56px}.in-project #account{position:absolute;right:12px;top:9px;padding:6px 8px}.in-project #account .ico{margin:0;width:18px;height:18px}.in-project .account-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.in-project .crumb{max-width:170px}}
+@media(max-width:859px){.in-project header{position:sticky}.in-project .crumb{max-width:210px}}
 .attention .has-late{background:#fff1f2;border-color:#fda4af;color:var(--rose)}.attention .has-dec{background:#fffbeb;border-color:#fcd34d;color:var(--amber)}
 @media(max-width:859px),(hover:none){.in-project .brand{border-color:var(--line)}.in-project .brand .swap>:first-child{opacity:0}.in-project .brand .swap>:last-child{opacity:1}}
 </style></head><body>
@@ -151,13 +151,12 @@ body{background:#f5f7fb;word-break:keep-all}
 <div id="filters" class="fbBar"></div>
 <section id="myWorkPanel" class="panel hidden"><h2 id="queueTitle">내가 할 일 <span class="muted">모든 프로젝트에서 급한 순서</span></h2><div id="myWork"></div></section>
 <h2 style="margin-top:28px">프로젝트 목록</h2><div id="projectList" class="entry-grid"></div><p id="projectsNote" class="muted"></p></div></section>
-<section id="homeView" class="view hidden" aria-label="프로젝트 홈"><div class="home"><h1 id="homeTitle">불러오는 중…</h1><p id="homeMeta" class="muted"></p>
+<section id="homeView" class="view hidden" aria-label="프로젝트 홈"><div class="home"><div class="between home-head"><h1 id="homeTitle">불러오는 중…</h1><button id="projectSettings" class="back" aria-haspopup="dialog">프로젝트 설정</button></div><p id="homeMeta" class="muted"></p>
 <section class="panel home-todo"><h2>지금 확인할 일</h2><div class="attention"><button id="homeIssues">늦음·차단<span id="homeIssueCount" class="number">0</span></button><button id="homeDecisions">결정 대기<span id="homeDecisionCount" class="number">0</span></button></div><div id="homeTodo"></div></section>
 <div class="entry-grid"><button id="goDashboard" class="entry"><span class="eyebrow">대시보드</span><b>프로젝트 전체 흐름</b><span class="entry-stats" id="dashStats"></span></button>
 <button id="goMissions" class="entry"><span class="eyebrow">내 임무</span><b id="missionEntryTitle">내 임무</b><span class="entry-stats" id="missionStats"></span></button></div>
 <section class="panel" id="inboxPanel"><h2>Discord에서 찾은 제안 <span id="inboxCount" class="count">0</span></h2><p class="muted">Gemini가 대화에서 찾은 목표와 할 일입니다. 추가를 눌러야 대시보드에 들어갑니다.</p><div id="inboxList"></div><div id="conflictList"></div></section>
-<section class="panel"><h2>팀 채팅 · Discord</h2><p class="muted" id="chatStatus">연결 전</p><div id="discordSetup" class="discord-setup"><label>Discord 채널 ID<input id="channelId" inputmode="numeric" autocomplete="off" placeholder="채널 링크의 마지막 숫자"></label><button id="linkChannel">연결</button><button id="syncDiscord" class="primary">지금 가져오기</button></div></section>
-<section class="panel hidden" id="teamPanel"><h2>팀원</h2><div id="teamList"></div><datalist id="teamNames"></datalist><div id="inviteBox"><p id="inviteNote" class="muted"></p><input id="inviteLink" readonly aria-label="초대 링크"><div class="row" style="margin-top:8px"><button id="copyInvite" class="primary">링크 복사</button><button id="newInvite">초대 링크 만들기</button><button id="revokeInvite" class="danger">링크 취소</button></div></div></section></div></section>
+</div></section>
 <main id="dashboardView" class="view split hidden"><section id="dashInfo" class="info" aria-label="프로젝트 정보"><div class="info-main">
 <article class="panel"><div class="between"><h1 id="projectTitle">불러오는 중…</h1><button id="editProject" class="back">편집</button></div><p id="period" class="muted"></p><div id="purpose" class="purpose"></div><p id="success" class="muted"></p><div class="between" style="margin-top:12px"><h2 style="margin:0">목표</h2><button id="addGoal" class="link">+ 목표 추가</button></div><div id="goals" class="goals"></div></article>
 <article class="panel"><div class="between"><h2>먼저 확인할 것</h2><button id="addDecision" class="link">+ 결정 요청</button></div><div class="attention"><button id="showIssues">늦음·차단<span id="issueCount" class="number">0</span></button><button id="openDecisions">결정 대기<span id="decisionCount" class="number">0</span></button></div><div id="alerts" class="stack"></div></article>
@@ -176,10 +175,13 @@ body{background:#f5f7fb;word-break:keep-all}
 <div id="mViewport" class="viewport" aria-label="내 임무 타임라인. 날짜가 위에서 아래로 흐릅니다." tabindex="0"><div id="mWorld" class="world"></div></div></div><div class="legend">흐린 카드는 내 일의 바로 앞이나 뒤에 이어진 다른 사람의 일입니다.</div></section></main>
 <dialog id="editor"><form id="form"><h2 id="formTitle"></h2><div id="fields"></div><div id="error" class="error" role="alert"></div><div class="form-actions"><button id="remove" class="danger" type="button">삭제</button><div class="row"><button id="cancel" type="button">취소</button><button class="primary" type="submit">저장</button></div></div></form></dialog>
 <dialog id="newProjectDialog"><form id="newProjectForm"><h2>새 프로젝트</h2><label>프로젝트 이름<input id="newProjectTitle" name="title" required maxlength="200" autocomplete="off" placeholder="예: 신제품 베타 준비"></label><div id="newProjectError" class="error" role="alert"></div><div class="form-actions"><span></span><div class="row"><button id="newProjectCancel" type="button">취소</button><button class="primary" type="submit">만들기</button></div></div></form></dialog>
-<dialog id="accountDialog" aria-labelledby="accountTitle"><form id="accountForm"><div class="between"><h2 id="accountTitle">내 계정</h2><button id="closeAccount" type="button" class="back">닫기</button></div>
+<dialog id="projectDialog" class="drawer" aria-labelledby="projectSettingsTitle"><div class="between"><h2 id="projectSettingsTitle">프로젝트 설정</h2><button id="closeProjectSettings" type="button" class="back">닫기</button></div>
+<section><h3>팀 채팅 · Discord</h3><p class="muted" id="chatStatus">연결 전</p><div id="discordSetup" class="discord-setup"><label>Discord 채널 ID<input id="channelId" inputmode="numeric" autocomplete="off" placeholder="채널 링크의 마지막 숫자"></label><button id="linkChannel">연결</button><button id="syncDiscord" class="primary">지금 가져오기</button></div></section>
+<section class="hidden" id="teamPanel"><h3>팀원</h3><div id="teamList"></div><datalist id="teamNames"></datalist><div id="inviteBox"><p id="inviteNote" class="muted"></p><input id="inviteLink" readonly aria-label="초대 링크"><div class="row" style="margin-top:8px"><button id="copyInvite" class="primary">링크 복사</button><button id="newInvite">초대 링크 만들기</button><button id="revokeInvite" class="danger">링크 취소</button></div></div></section></dialog>
+<dialog id="accountDialog" class="drawer" aria-labelledby="accountTitle"><form id="accountForm"><div class="between"><h2 id="accountTitle">내 계정</h2><button id="closeAccount" type="button" class="back">닫기</button></div>
 <section><label>내 이름<input id="me" list="meOptions" maxlength="100" autocomplete="off" placeholder="작업 담당자 이름"></label><datalist id="meOptions"></datalist><p class="muted">작업의 담당자가 이 이름과 같으면 내 임무로 셉니다. 이름을 바꿔도 이미 배정된 작업의 담당자는 그대로입니다.</p><button id="saveName" class="primary" type="submit">이름 저장</button></section>
 <div id="accountError" class="error" role="alert"></div>
 <div id="accountLogin"><section><h2>로그인 정보</h2><dl class="facts"><div><dt>로그인 방법</dt><dd>Discord</dd></div><div><dt>이메일</dt><dd id="accountEmail"></dd></div></dl><p class="muted">비밀번호와 이메일은 Discord에서 관리합니다.</p></section>
 <section class="row"><button id="logout" type="button" class="danger">로그아웃</button><button id="logoutOthers" type="button">다른 기기에서 모두 로그아웃</button></section></div></form></dialog>
-<dialog id="listing"><h2 id="listTitle"></h2><div id="listItems"></div><button id="closeList" style="margin-top:18px">닫기</button></dialog><div id="toast" class="toast hidden" role="status"></div>
+<dialog id="listing"><h2 id="listTitle"></h2><div id="listItems"></div><button id="closeList" style="margin-top:18px">닫기</button></dialog><div id="toast" class="toast hidden" role="status" popover="manual"></div>
 <script src="config.js"></script><script src="cloud.js"></script><script src="app.js"></script></body></html>

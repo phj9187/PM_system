@@ -227,3 +227,15 @@ test('내 계정에서 이름을 바꾸면 내 할 일의 기준이 바뀐다',a
   assert.equal(app.nodes.get('accountDialog').open,false);
   assert.equal(app.nodes.get('myWork').children[0].className,'fbTask');
 });
+
+test('내 계정은 프로젝트 목록에만, 프로젝트 설정은 프로젝트 홈에서 열리고 다른 화면으로 가면 닫힌다',async()=>{
+  const app=browser();await settle();const hidden=()=>app.nodes.get('account').on.has('hidden');
+  assert.equal(hidden(),false);
+  await app.open();
+  assert.equal(hidden(),true);
+  app.nodes.get('projectSettings').onclick();
+  assert.equal(app.nodes.get('projectDialog').open,true);
+  await app.run(`go('projects')`);await settle();
+  assert.equal(app.nodes.get('projectDialog').open,false);
+  assert.equal(hidden(),false);
+});
