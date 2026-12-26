@@ -286,6 +286,8 @@ function projectNote(who){if(!projects.length)$('projectList').append(el('p','mu
 // 내 계정: 이름, 로그인 정보, 로그아웃. 로그인이 없는 방식에서는 이름만 이 브라우저에 저장한다.
 $('account').onclick=()=>{$('me').value=me();$('accountError').textContent='';$('accountLogin').classList.toggle('hidden',!cloudMode);if(cloudMode)$('accountEmail').textContent=cloud.email||'이메일 정보 없음';$('accountDialog').showModal()};
 $('closeAccount').onclick=()=>$('accountDialog').close();
+// 사이드바 바깥을 누르면 닫는다.
+$('accountDialog').onpointerdown=e=>{if(e.target===$('accountDialog')&&e.clientX<$('accountDialog').getBoundingClientRect().left)$('accountDialog').close()};
 $('accountForm').onsubmit=async e=>{
   e.preventDefault();const name=$('me').value.trim(),save=$('saveName');$('accountError').textContent='';
   if(name===me())return $('accountDialog').close();
