@@ -237,12 +237,12 @@ $('editProject').onclick=()=>openEditor('project');$('addGoal').onclick=()=>open
 $('export').onclick=()=>{if(!state){toast('먼저 대시보드를 불러와주세요.');return}if(!localMode&&!cloudMode){location.href=new URL('projects/'+encodeURIComponent(projectId)+'/export',api).href;return}const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'})),link=el('a');link.href=url;link.download='project-backup.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};$('import').onclick=()=>$('file').click();$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>2_000_000)throw new Error('2MB 이하의 백업 파일을 선택하세요.');const next=JSON.parse(await f.text());if(!confirm('현재 내용을 백업 파일의 내용으로 교체할까요? 필요하면 먼저 백업 저장을 누르세요.'))return;await save(next);toast('백업을 불러왔습니다.')}catch(err){toast(err.message)}finally{e.target.value=''}};
 if(localMode){$('storageNote').textContent='브라우저에 저장 · 백업 파일로 코랩에 옮기기';}
 // 앱 틀: 내 프로젝트 목록 → 프로젝트별 처음 시작 창 → 하위 창(대시보드·개인별 임무).
-// 팀 채팅은 앱 밖 Discord에서 한다. 로그인 전까지는 '내 이름'을 직접 고른다.
+// 팀 채팅은 앱 밖 Discord에서 한다. 로그인이 없는 방식에서는 '내 계정'에서 이름을 직접 정한다.
 let projects=[],projectId=null;
 const VIEWS={login:'loginView',projects:'projectsView',home:'homeView',dashboard:'dashboardView',missions:'missionView'},meKey='pm-system-me:'+location.pathname;
 function parseHash(){const [a,b]=(location.hash||'').replace('#','').split('/');if(a==='join'&&b)return {pid:null,view:'projects',invite:decodeURIComponent(b)};if(!a||a==='projects')return {pid:null,view:'projects'};return {pid:decodeURIComponent(a),view:b&&!['projects','login'].includes(b)&&Object.hasOwn(VIEWS,b)?b:'home'}}
 function currentView(){return parseHash().view}
-function showView(v){for(const [name,id] of Object.entries(VIEWS))$(id).classList.toggle('hidden',name!==v);$('headChips').classList.toggle('hidden',v==='projects'||v==='login'||!state);document.querySelector('header').classList.toggle('hidden',v==='login');document.body.classList.toggle('in-project',v!=='projects'&&v!=='login');$('projectTabs').classList.toggle('hidden',v==='projects'||v==='login');$('backToProjects').classList.toggle('hidden',v==='projects'||v==='login');$('account').classList.toggle('hidden',!cloudMode||v==='login');$('chatLink').classList.toggle('hidden',cloudMode);$('crumb').textContent=v==='projects'||!state?'':state.project.title;for(const t of document.querySelectorAll('.tab'))t.setAttribute('aria-current',t.dataset.view===v?'page':'false');if(v==='login')return;if(v==='projects')renderProjects();else if(!state)return;else{renderDetail();if(v==='home')renderHome();else{if(v==='missions')renderMissions();draw();const place=projectId+'/'+v;if(placed!==place&&!stacked())showDay(today());placed=place}}measureHead()}
+function showView(v){for(const [name,id] of Object.entries(VIEWS))$(id).classList.toggle('hidden',name!==v);$('headChips').classList.toggle('hidden',v==='projects'||v==='login'||!state);document.querySelector('header').classList.toggle('hidden',v==='login');document.body.classList.toggle('in-project',v!=='projects'&&v!=='login');$('projectTabs').classList.toggle('hidden',v==='projects'||v==='login');$('backToProjects').classList.toggle('hidden',v==='projects'||v==='login');$('account').classList.toggle('hidden',v==='login');$('chatLink').classList.toggle('hidden',cloudMode);$('crumb').textContent=v==='projects'||!state?'':state.project.title;for(const t of document.querySelectorAll('.tab'))t.setAttribute('aria-current',t.dataset.view===v?'page':'false');if(v==='login')return;if(v==='projects')renderProjects();else if(!state)return;else{renderDetail();if(v==='home')renderHome();else{if(v==='missions')renderMissions();draw();const place=projectId+'/'+v;if(placed!==place&&!stacked())showDay(today());placed=place}}measureHead()}
 let placed='';
 function go(v,pid=projectId){detail=null;location.hash=v==='projects'?'projects':encodeURIComponent(pid)+'/'+v;return route()}
 async function route(){if(cloudMode&&!cloud.signedIn){projectId=null;state=undefined;return showView('login')}const {pid,view,invite}=parseHash();if(invite)return acceptInvite(invite);if(!pid){projectId=null;state=undefined;clearTimeout(inboxTimer);showView('projects');return refreshProjects()}
@@ -255,7 +255,7 @@ function me(){if(cloudMode)return cloud.name;try{return (localStorage.getItem(me
 const lateTasks=s=>s.tasks.filter(t=>t.status==='차단'||(t.status!=='완료'&&day(t.end)<today()));
 // 내 프로젝트 목록: 프로젝트마다 기간, 내 임무, 결정 대기를 보여 주고 누르면 그 프로젝트의 처음 시작 창으로 간다.
 async function refreshProjects(){try{projects=await request('projects');renderProjects()}catch(e){toast(e.message);$('projectList').replaceChildren(el('p','error',e.message))}}
-function renderProjects(){const who=me();$('me').value=who;const names=[...new Set(projects.flatMap(p=>p.state.tasks.map(t=>(t.owner||'').trim())).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));$('meOptions').replaceChildren(...names.map(n=>{const o=el('option');o.value=n;return o}));
+function renderProjects(){const who=me();const names=[...new Set(projects.flatMap(p=>p.state.tasks.map(t=>(t.owner||'').trim())).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'));$('meOptions').replaceChildren(...names.map(n=>{const o=el('option');o.value=n;return o}));
 const mine=p=>p.state.tasks.filter(t=>who&&(t.owner||'').trim()===who);const sorted=[...projects].sort((a,b)=>(mine(b).length>0)-(mine(a).length>0));$('projectList').replaceChildren();
 for(const p of sorted){const s=p.state,my=mine(p),late=new Set(lateTasks(s).map(t=>t.id)),b=el('button','entry project-card');b.append(el('span','eyebrow',s.project.start+' ~ '+s.project.end),el('b','',s.project.title),el('span','muted purpose-line',s.project.purpose));const st=el('span','entry-stats');if(who)st.append(stat(my.filter(t=>t.status!=='완료').length,'내 임무'),stat(my.filter(t=>late.has(t.id)).length,'내 늦음·차단'));st.append(stat(s.decisions.filter(d=>!d.done).length,'결정 대기'),stat(s.tasks.length,'전체 작업'));const count=s.tasks.filter(t=>t.status==='완료').length;
 const meter=el('progress');meter.max=s.tasks.length||1;meter.value=count;meter.setAttribute('aria-label','작업 완료율');
@@ -274,7 +274,7 @@ modes.forEach(([title,test],i)=>{const b=el('button','back',title+'  '+all.filte
 const rows=all.filter(({t})=>modes[active][1](t)).sort((a,b)=>(a.t.status==='완료')-(b.t.status==='완료')||a.t.end.localeCompare(b.t.end));
 $('myWorkPanel').classList.remove('hidden');$('queueTitle').textContent=modes[active][0]+' · 마감일순';
 const box=$('myWork');box.replaceChildren();
-if(!rows.length)box.append(el('p','muted',q?'일치하는 작업이 없습니다.':active===0&&!who?'내 이름을 입력하면 내 할 일이 보입니다.':'해당 작업이 없습니다.'));
+if(!rows.length)box.append(el('p','muted',q?'일치하는 작업이 없습니다.':active===0&&!who?'오른쪽 위 ‘내 계정’에서 이름을 정하면 내 할 일이 보입니다.':'해당 작업이 없습니다.'));
 for(const {p,t} of rows.slice(0,expanded?undefined:5)){
  const v=look(t),b=el('button','fbTask'),info=el('span'),d=day(t.end)-today();
  info.append(el('strong','',t.title),el('small','',p.state.project.title+' · '+(t.owner||'미배정')));
@@ -283,8 +283,21 @@ for(const {p,t} of rows.slice(0,expanded?undefined:5)){
 }
 if(rows.length>5){const more=el('button','link',expanded?'접기':'나머지 '+(rows.length-5)+'개 보기');more.onclick=()=>{expanded=!expanded;drawQueue()};box.append(more)}
 }
-function projectNote(who){if(!projects.length)$('projectList').append(el('p','muted','아직 프로젝트가 없습니다. 새 프로젝트를 만들어 시작하세요.'));$('projectsNote').textContent=who?who+' 님 기준으로 내 임무를 셉니다. 내 작업이 있는 프로젝트가 먼저 보입니다.':'내 이름을 입력하면 프로젝트마다 내 임무 수를 보여 줍니다.'}
-$('me').onchange=async e=>{if(cloudMode){try{await cloud.rename(e.target.value);toast('이름을 바꿨습니다. 이미 배정된 작업의 담당자 이름은 그대로이니 필요하면 작업에서 바꿔 주세요.')}catch(err){toast(err.message)}renderAccount();return renderProjects()}try{localStorage.setItem(meKey,e.target.value.trim())}catch(_){}renderProjects()};
+function projectNote(who){if(!projects.length)$('projectList').append(el('p','muted','아직 프로젝트가 없습니다. 새 프로젝트를 만들어 시작하세요.'));$('projectsNote').textContent=who?who+' 님 기준으로 내 임무를 셉니다. 내 작업이 있는 프로젝트가 먼저 보입니다.':'‘내 계정’에서 이름을 정하면 프로젝트마다 내 임무 수를 보여 줍니다.'}
+// 내 계정: 이름, 로그인 정보, 로그아웃. 로그인이 없는 방식에서는 이름만 이 브라우저에 저장한다.
+$('account').onclick=()=>{$('me').value=me();$('accountError').textContent='';$('accountLogin').classList.toggle('hidden',!cloudMode);if(cloudMode)$('accountEmail').textContent=cloud.email||'이메일 정보 없음';$('accountDialog').showModal()};
+$('closeAccount').onclick=()=>$('accountDialog').close();
+$('accountForm').onsubmit=async e=>{
+  e.preventDefault();const name=$('me').value.trim(),save=$('saveName');$('accountError').textContent='';
+  if(name===me())return $('accountDialog').close();
+  save.disabled=true;
+  try{
+    if(cloudMode)await cloud.rename(name);else try{localStorage.setItem(meKey,name)}catch(_){throw new Error('이 브라우저에 이름을 저장하지 못했습니다.')}
+    $('accountDialog').close();toast('이름을 바꿨습니다.');
+    if(state){render();loadTeam()}else renderProjects();
+  }catch(err){$('accountError').textContent=err.message}finally{save.disabled=false}
+};
+$('logoutOthers').onclick=async()=>{const b=$('logoutOthers');b.disabled=true;$('accountError').textContent='';try{await cloud.logoutOthers();toast('다른 기기에서 모두 로그아웃했습니다.')}catch(e){$('accountError').textContent=e.message}finally{b.disabled=false}};
 // 새 프로젝트는 이름부터 받는다. 같은 이름이 이미 있으면 구별되도록 막는다.
 $('newProject').onclick=()=>{$('newProjectTitle').value='';$('newProjectError').textContent='';$('newProjectDialog').showModal()};
 $('newProjectCancel').onclick=()=>$('newProjectDialog').close();
@@ -342,19 +355,17 @@ $('discordAlert').onclick=()=>go('home');
 
 // 로그인·팀원 (Supabase 방식에서만 쓴다)
 let team=null,watching=false;
-function renderAccount(){$('accountName').textContent=cloud.name}
 async function startCloud(){
   showView('login'); // 로그인 상태를 확인하는 동안 빈 목록을 보이지 않는다.
-  $('meHint').textContent='Discord 계정으로 로그인했습니다. 작업 담당자 이름이 내 이름과 같으면 내 임무로 셉니다.';
   $('missionHint').textContent='';
   $('storageNote').textContent='팀 저장소에 저장 · 팀원과 함께 봅니다';
   let message='';
   try{message=await cloud.start(()=>route())}catch(e){message=e.message}
   $('loginError').textContent=message;$('login').textContent='Discord로 로그인';$('login').disabled=false;
-  renderAccount();await route();setInterval(checkRemote,5000);
+  await route();setInterval(checkRemote,5000);
 }
 $('login').onclick=async()=>{$('loginError').textContent='';$('login').disabled=true;try{await cloud.login()}catch(e){$('loginError').textContent=e.message;$('login').disabled=false}};
-$('logout').onclick=async()=>{await cloud.logout();$('login').disabled=false};
+$('logout').onclick=async()=>{$('accountDialog').close();await cloud.logout();$('login').disabled=false};
 // 화면을 보고 있을 때만 5초마다 저장 번호를 확인하고, 바뀌었을 때만 내용을 받는다.
 async function checkRemote(){
   if(watching||busy||!projectId||!state||!cloud.signedIn||document.visibilityState==='hidden')return;

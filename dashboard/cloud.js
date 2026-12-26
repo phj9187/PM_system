@@ -64,6 +64,11 @@ globalThis.PMCloud=(()=>{
     await client.auth.signOut({scope:'local'});
     if(user){user=null;profile=null;onChange()}
   }
+  // 이 기기는 그대로 두고 다른 기기와 브라우저의 로그인만 끝낸다.
+  async function logoutOthers(){
+    const {error}=await client.auth.signOut({scope:'others'});
+    if(error)throw new Error('다른 기기를 로그아웃하지 못했습니다. 잠시 후 다시 시도하세요.');
+  }
   const withRevision=row=>({...row.state,revision:row.revision});
   const missing=()=>Object.assign(new Error('프로젝트를 찾을 수 없거나 팀원이 아닙니다. 목록에서 다시 선택하세요.'),{missing:true});
   async function request(path,options={},initialState){
@@ -130,10 +135,10 @@ globalThis.PMCloud=(()=>{
     unwrap(await client.from('profiles').update({name}).eq('id',user.id));
     profile={...profile,name};
   }
-  return {enabled,start,login,logout,request,revision,team,rename,
+  return {enabled,start,login,logout,logoutOthers,request,revision,team,rename,
     createInvite:async id=>unwrap(await client.rpc('create_invite',{p_id:id})),
     revokeInvite:async id=>unwrap(await client.rpc('revoke_invite',{p_id:id})),
     join:async code=>unwrap(await client.rpc('join_project',{p_code:code})),
     removeMember:async(id,member)=>unwrap(await client.rpc('remove_member',{p_id:id,p_user:member})),
-    get signedIn(){return !!user},get userId(){return user?user.id:''},get name(){return profile?profile.name:''}};
+    get signedIn(){return !!user},get userId(){return user?user.id:''},get name(){return profile?profile.name:''},get email(){return user?user.email||'':''}};
 })();

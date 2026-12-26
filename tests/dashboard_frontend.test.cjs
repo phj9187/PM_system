@@ -213,3 +213,17 @@ test('타임라인은 이어진 일과 문제 경로를 강조하고, 숨긴 목
   await app.run(`go('dashboard')`);pill('g2').onclick();
   assert.equal(cards().length,3);
 });
+
+test('내 계정에서 이름을 바꾸면 내 할 일의 기준이 바뀐다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{const next=structuredClone(state);next.tasks=[{id:'t',title:'편집',start:iso(today()),end:iso(today()+1),owner:'민지',status:'예정',goal:'',predecessor:'',note:''}];await save(next)})()`);
+  await app.run(`go('projects')`);await settle();
+  app.nodes.get('account').onclick();
+  assert.equal(app.nodes.get('accountDialog').open,true);
+  assert.ok(app.nodes.get('accountLogin').on.has('hidden')); // 로그인이 없는 방식에서는 로그아웃을 보이지 않는다.
+  app.nodes.get('me').value=' 민지 ';
+  await app.nodes.get('accountForm').onsubmit({preventDefault(){}});
+  assert.equal(app.run('me()'),'민지');
+  assert.equal(app.nodes.get('accountDialog').open,false);
+  assert.equal(app.nodes.get('myWork').children[0].className,'fbTask');
+});
