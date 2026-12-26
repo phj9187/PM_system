@@ -2,6 +2,8 @@
 <html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#4f46e5"><link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icon.svg"><title>플로우보드</title>
 <style>
 :root{--ink:#0f172a;--text:#334155;--muted:#64748b;--line:#e2e8f0;--soft:#f1f5f9;--bg:#f8fafc;--indigo:#4f46e5;--sky:#0369a1;--green:#047857;--rose:#be123c;--amber:#92400e;--shadow:0 1px 2px #0f172a0d}
+/* 밝은 화면만 있다. 기기나 브라우저가 어두운 설정이어도 창과 입력란 색이 바뀌지 않게 한다. */
+:root,body,dialog{color-scheme:light}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 Inter,'Noto Sans KR',Pretendard,system-ui,-apple-system,'Malgun Gothic',sans-serif;-webkit-text-size-adjust:100%}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -94,7 +96,7 @@ summary{cursor:pointer;font-size:12.5px;color:var(--muted);margin-bottom:8px}#mi
 .counts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.counts>div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:7px 4px;text-align:center}.counts .muted{font-size:11.5px}
 .now{border-width:2px}.now h1{margin:6px 0 2px;font-size:19px}.group h2{color:var(--muted);font-size:12.5px;margin:4px 0 6px}
 .mission-item{display:block;width:100%;text-align:left;margin-bottom:7px;padding:10px 12px;border:1px solid var(--line);border-left:4px solid var(--task-color);border-radius:12px;font-weight:400}.mission-item b{display:block;overflow-wrap:anywhere;color:var(--ink)}.mission-item .meta{font-size:12px;color:var(--muted);margin:0;overflow-wrap:anywhere}
-dialog{border:1px solid var(--line);border-radius:18px;width:min(560px,94vw);max-height:90dvh;padding:22px;color:var(--ink)}dialog::backdrop{background:#0f172a66}
+dialog{border:1px solid var(--line);border-radius:18px;width:min(560px,94vw);max-height:90dvh;padding:22px;background:#fff;color:var(--ink)}dialog::backdrop{background:#0f172a66}
 form{display:grid;gap:12px}#fields{display:grid;gap:12px}label{display:grid;gap:4px;font-size:12.5px;font-weight:600;color:var(--text)}
 input,textarea,select{border:1px solid #cbd5e1;border-radius:10px;padding:8px 11px;width:100%;background:#fff;color:var(--ink);font-weight:400;font-size:14px}input[type=checkbox]{width:20px;height:20px;padding:0}textarea{resize:vertical;min-height:74px}
 .form-actions{display:flex;justify-content:space-between;gap:10px;margin-top:6px}.detail-info{background:var(--soft);padding:8px 12px;border-radius:8px;font-size:12px}
