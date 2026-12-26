@@ -75,6 +75,17 @@ def validate(state):
                 text(item, 'owner', limit=100)
                 if item.get('status') not in STATUSES:
                     raise ValueError('작업 상태가 올바르지 않습니다.')
+                steps = item.get('steps', [])
+                if not isinstance(steps, list) or len(steps) > 50:
+                    raise ValueError('세부 계획은 작업마다 50개까지 저장할 수 있습니다.')
+                for step in steps:
+                    if not isinstance(step, dict):
+                        raise ValueError('세부 계획의 형식이 올바르지 않습니다.')
+                    text(step, 'id', True, 100)
+                    text(step, 'title', True, 200)
+                    dates(step)
+                    if not isinstance(step.get('done'), bool):
+                        raise ValueError('세부 계획의 완료 상태가 올바르지 않습니다.')
             else:
                 date.fromisoformat(item['due'])
                 if not isinstance(item.get('done'), bool):
@@ -105,6 +116,10 @@ def validate(state):
               'tasks': ('id','title','start','end','owner','status','note','predecessor','goal')}
     for group, keys in fields.items():
         result[group] = [{k: item.get(k, '') for k in keys} for item in state[group]]
+    # 세부 계획은 담당자가 세운 작업에만 있다.
+    for item, clean in zip(state['tasks'], result['tasks']):
+        if item.get('steps'):
+            clean['steps'] = [{k: step[k] for k in ('id','title','start','end','done')} for step in item['steps']]
     return result
 
 

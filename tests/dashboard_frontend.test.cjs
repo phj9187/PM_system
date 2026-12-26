@@ -239,3 +239,19 @@ test('내 계정은 프로젝트 목록에만, 프로젝트 설정은 프로젝�
   assert.equal(app.nodes.get('projectDialog').open,false);
   assert.equal(hidden(),false);
 });
+
+test('세부 계획은 작업에 저장되고, 편집해도 남으며, 작업을 옮기면 함께 옮겨진다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{const next=structuredClone(state);next.tasks=[{id:'t',title:'촬영',start:'2026-12-01',end:'2026-12-05',owner:'민지',status:'예정',goal:'',predecessor:'',note:''}];await save(next)})()`);
+  await app.run(`savePlan('t',all=>[...all,{id:'s',title:'장비 점검',start:'2026-12-01',end:'2026-12-02',done:false}])`);
+  assert.equal(app.run('planCount(state.tasks[0])'),'계획 0/1');
+  // 길이를 그대로 두고 옮기면 같은 날수만큼 옮기고, 기간만 늘리면 그대로 둔다.
+  assert.equal(app.run(`movedSteps(state.tasks[0],{start:'2026-12-04',end:'2026-12-08'})[0].start`),'2026-12-04');
+  assert.equal(app.run(`movedSteps(state.tasks[0],{start:'2026-12-01',end:'2026-12-08'})[0].start`),'2026-12-01');
+  app.run(`go('missions')`);app.run(`openDetail('tasks','t')`);
+  assert.ok(app.nodes.get('mWorld').on.has('focus'));
+  app.run('closeDetail()');
+  assert.equal(app.nodes.get('mWorld').on.has('focus'),false);
+  await assert.rejects(app.run(`savePlan('t',all=>all.map(s=>({...s,end:'2026-11-01'})))`));
+  assert.equal(app.run('state.tasks[0].steps[0].end'),'2026-12-02');
+});

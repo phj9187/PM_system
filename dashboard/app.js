@@ -19,7 +19,7 @@ const text=(v,max=3000,required=false)=>{if(typeof v!=='string'||v.length>max||r
 const dateValue=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(day(v))||iso(day(v))!==v)throw new Error('올바른 날짜를 입력하세요.');return day(v)};
 const dates=o=>{const a=dateValue(o.start),b=dateValue(o.end);if(a>b||b-a>3650)throw new Error('종료일은 시작일 이후이며 기간은 10년 이내여야 합니다.')};
 for(const k of ['title','purpose','success'])text(s.project[k],3000,k==='title');dates(s.project);
-const ids=new Set();for(const kind of ['goals','tasks','decisions']){if(!Array.isArray(s[kind])||s[kind].length>500)throw new Error('항목은 종류별 500개까지 저장할 수 있습니다.');for(const item of s[kind]){if(!item||typeof item!=='object')throw new Error('항목 형식이 올바르지 않습니다.');text(item.id,100,true);text(item.title,200,true);text(item.note??'');if(ids.has(item.id))throw new Error('중복된 항목 ID입니다.');ids.add(item.id);if(kind==='tasks'){dates(item);text(item.owner??'',100);if(!Object.hasOwn(colors,item.status))throw new Error('작업 상태가 올바르지 않습니다.')}else{dateValue(item.due);if(typeof item.done!=='boolean')throw new Error('완료 상태가 올바르지 않습니다.')}}}
+const ids=new Set();for(const kind of ['goals','tasks','decisions']){if(!Array.isArray(s[kind])||s[kind].length>500)throw new Error('항목은 종류별 500개까지 저장할 수 있습니다.');for(const item of s[kind]){if(!item||typeof item!=='object')throw new Error('항목 형식이 올바르지 않습니다.');text(item.id,100,true);text(item.title,200,true);text(item.note??'');if(ids.has(item.id))throw new Error('중복된 항목 ID입니다.');ids.add(item.id);if(kind==='tasks'){dates(item);text(item.owner??'',100);if(!Object.hasOwn(colors,item.status))throw new Error('작업 상태가 올바르지 않습니다.');const steps=item.steps??[];if(!Array.isArray(steps)||steps.length>50)throw new Error('세부 계획은 작업마다 50개까지 저장할 수 있습니다.');for(const s of steps){if(!s||typeof s!=='object')throw new Error('세부 계획의 형식이 올바르지 않습니다.');text(s.id,100,true);text(s.title,200,true);dates(s);if(typeof s.done!=='boolean')throw new Error('세부 계획의 완료 상태가 올바르지 않습니다.')}}else{dateValue(item.due);if(typeof item.done!=='boolean')throw new Error('완료 상태가 올바르지 않습니다.')}}}
 const tasks=new Map(s.tasks.map(t=>[t.id,t])),goals=new Set(s.goals.map(g=>g.id));
 const horizon=[day(s.project.start),day(s.project.end),...s.tasks.flatMap(t=>[day(t.start),day(t.end)])];if(Math.max(...horizon)-Math.min(...horizon)>3650)throw new Error('전체 시간 범위는 10년 이내여야 합니다.');
 for(const t of s.tasks){const seen=new Set([t.id]);let p=t.predecessor;while(p){if(!tasks.has(p)||seen.has(p))throw new Error('선행 작업이 없거나 순환 관계입니다.');seen.add(p);p=tasks.get(p).predecessor}if(t.predecessor&&t.start<tasks.get(t.predecessor).end)throw new Error('후속 작업 시작일은 선행 작업 종료일 이후여야 합니다.');if(t.goal&&!goals.has(t.goal))throw new Error('연결된 목표가 없습니다.')}
@@ -84,8 +84,37 @@ function chainOf(id){const ids=new Set([id,...followers(id).map(t=>t.id)]);let t
 let hovered=null,riskOnly=false,hiddenGoals=new Set(),marks=[];
 // 가리키거나 고른 작업과 이어진 일만 진하게 둔다. 다시 그리지 않고 표시만 바꿔서 누르던 카드가 바뀌지 않는다.
 function highlight(){
+  // 내 임무에서 작업을 고르면 그 작업의 세부 계획에만 눈이 가도록 나머지를 모두 아주 옅게 한다.
+  const only=currentView()==='missions'&&detail?.kind==='tasks'?detail.id:null;$('mWorld').classList.toggle('focus',!!only);
+  if(only){for(const {node,ids} of marks){node.classList.remove('off','on');node.classList.toggle('picked',ids.length===1&&ids[0]===only)}return}
   const at=hovered||(detail?.kind==='tasks'?detail.id:null),chain=at&&marks.some(m=>m.ids.includes(at))?chainOf(at):riskOnly?new Set(issues().flatMap(t=>[...chainOf(t.id)])):null;
   for(const {node,ids} of marks){const on=!!chain&&ids.every(id=>chain.has(id));node.classList.toggle('off',!!chain&&!on);node.classList.toggle('on',on&&ids[0]!==at)}
+}
+// 세부 계획(steps): 담당자가 작업 하나를 나눠 세운 일정. '내 임무'의 작업 칸 안에 같은 날짜 간격으로 그린다.
+const stepsOf=t=>[...(t.steps||[])].sort((a,b)=>a.start.localeCompare(b.start)||a.end.localeCompare(b.end)||a.id.localeCompare(b.id));
+const planCount=t=>{const all=t.steps||[];return all.length?'계획 '+all.filter(s=>s.done).length+'/'+all.length:''};
+const stepLook=s=>s.done?{cls:'st-done',icon:'done',label:'완료'}:day(s.end)<today()?{cls:'st-late',icon:'late',label:'기한 지남'}:day(s.start)<=today()?{cls:'st-doing',icon:'doing',label:'진행 중'}:{cls:'st-todo',icon:'todo',label:'예정'};
+const outside=(s,t)=>s.start<t.start||s.end>t.end;
+// 작업을 길이 그대로 옮기면 세부 계획도 같은 날수만큼 옮긴다.
+function movedSteps(old,now){const by=day(now.start)-day(old.start);return by&&by===day(now.end)-day(old.end)?old.steps.map(s=>({...s,start:iso(day(s.start)+by),end:iso(day(s.end)+by)})):old.steps}
+function planCard(t,box,compact){ // box: 카드의 폭 w와 높이 h
+  const v=look(t),{w,h}=box,steps=stepsOf(t).filter(s=>s.end>=t.start&&s.start<=t.end),side=w<210,n=el('div','task plan '+v.cls+(side?' slim':'')+(h<54?' tight':'')),head=el('button','plan-head');
+  const headW=compact?w-(steps.length?18:0):steps.length?side?26:Math.min(150,Math.round(w*.36)):w;
+  head.style.width=headW+'px';head.append(marked('b','',v.icon,t.title));if(!compact&&h>=54&&!(side&&steps.length))head.append(el('span','meta',span(t)+(steps.length?' · '+planCount(t):'')));
+  if(!compact&&!steps.length&&h>=74)head.append(el('span','plan-hint','+ 세부 계획 세우기'));
+  head.onclick=()=>openDetail('tasks',t.id);n.append(head);if(!steps.length)return {node:n,head};
+  // 날짜가 겹치는 단계는 옆 칸으로 나눈다.
+  const ends=[],placed=steps.map(s=>{let lane=ends.findIndex(e=>e<s.start);if(lane<0)lane=ends.length;ends[lane]=s.end;return {s,lane}});
+  const x0=headW+(compact?2:side?5:12),lane=(w-4-x0-(compact?2:5))/ends.length;
+  if(!compact){const rail=el('i','rail');rail.style.left=(headW+(side?0:4))+'px';n.append(rail)}
+  for(const {s,lane:i} of placed){
+    const from=Math.max(day(s.start),day(t.start)),to=Math.min(day(s.end),day(t.end)),k=stepLook(s),sh=Math.max(compact?3:14,(to-from+1)*scale-9),b=el('button','step '+k.cls);
+    b.style.cssText=`left:${x0+i*lane}px;top:${(from-day(t.start))*scale+1}px;width:${Math.max(3,lane-3)}px;height:${sh}px`;
+    b.title=`${s.title} (${k.label}, ${span(s)})`;b.setAttribute('aria-label',b.title);
+    if(!compact){b.append(marked('b','',k.icon,s.title));if(sh>=44&&lane>=90)b.append(el('span','meta',span(s)))}
+    b.onclick=()=>{openDetail('tasks',t.id);$('plan')?.scrollIntoView?.({block:'nearest'})};n.append(b);
+  }
+  return {node:n,head};
 }
 function linkPath(a,b){ // 앞 작업 a에서 다음 작업 b로 가는 화살표
   const ax=a.x+a.w/2,bx=b.x+b.w/2;
@@ -102,7 +131,7 @@ function drawTimeline(vp,box,sides,all,dim=new Set()){
   const y0=origin,yOf=d=>TOP+(d-y0)*scale,height=yOf(endDay)+TOP,W=vp.clientWidth,narrow=W<600;
   const {spots,groups,lanes:[L,R]}=arrange(tasks,state.goals,yOf);
   const compact=overviewMode(),dateW=narrow?38:80,gap=compact?(narrow?5:12):narrow?6:26,stem=compact?(narrow?14:28):narrow?14:46,edge=narrow?6:22,inner=Math.max(0,L-1)+Math.max(0,R-1);
-  const room=W-dateW-stem*2-gap*inner-edge,available=Math.floor(room/Math.max(1,L+R)),card=compact?Math.min(narrow?116:174,Math.max(narrow?68:106,Math.floor(available*.84))):Math.min(270,Math.max(narrow?88:150,available)),spare=Math.max(0,room-card*(L+R)),width=Math.max(W,W-room+card*(L+R));
+  const room=W-dateW-stem*2-gap*inner-edge,available=Math.floor(room/Math.max(1,L+R)),card=compact?Math.min(narrow?116:174,Math.max(narrow?68:106,Math.floor(available*.84))):Math.min(main?270:380,Math.max(narrow?88:150,available)),spare=Math.max(0,room-card*(L+R)),width=Math.max(W,W-room+card*(L+R));
   const axis=dateW+spare/2+L*card+Math.max(0,L-1)*gap+stem;
   for(const s of spots.values()){s.w=card;s.x=s.side?axis+stem+s.lane*(card+gap):axis-stem-card-s.lane*(card+gap)}
   box.replaceChildren();box.classList.toggle('narrow',narrow);box.classList.toggle('overview',compact);box.style.width=width+'px';box.style.height=height+'px';
@@ -123,7 +152,15 @@ function drawTimeline(vp,box,sides,all,dim=new Set()){
   for(const s of spots.values()){const from=spots.get(s.t.predecessor);if(!from)continue;const bad=from.t.status==='차단'||isLate(from.t);const n=svgEl('path',{class:'edge',d:linkPath(from,s),fill:'none',stroke:bad?'#e11d48':'#6366f1','marker-end':`url(#${box.id}${bad?'bad':'ok'})`});marks.push({node:n,ids:[from.t.id,s.t.id]});svg.append(n)}
   box.append(svg);
   for(const {t,x,y,b,w} of spots.values()){
-    const v=look(t),h=b-y,n=el('button','task '+v.cls+(h<54?' tight':h<92?' short':'')+(dim.has(t.id)?' dim':'')+(detail&&detail.id===t.id?' sel':''));
+    const v=look(t),h=b-y,own=!main&&!dim.has(t.id);
+    if(own){
+      // 고른 작업은 옅어진 다른 작업 위로 넓혀 단계 이름이 잘 보이게 한다.
+      const picked=detail?.id===t.id,right=x>axis,full=picked&&!compact?Math.max(w,Math.min(620,right?width-edge-x:x+w-dateW-8)):w,{node,head}=planCard(t,{w:full,h},compact);if(picked)node.classList.add('sel');node.style.cssText=`left:${right?x:x+w-full}px;top:${y}px;width:${full}px;height:${h}px`;
+      head.title=`${t.title} (${v.label}, ${span(t)}${planCount(t)&&', '+planCount(t)})`;head.setAttribute('aria-label',head.title);
+      node.onpointerenter=e=>{if(e.pointerType==='mouse'){hovered=t.id;highlight()}};node.onpointerleave=()=>{if(hovered===t.id){hovered=null;highlight()}};
+      marks.push({node,ids:[t.id]});box.append(node);continue;
+    }
+    const n=el('button','task '+v.cls+(h<54?' tight':h<92?' short':'')+(dim.has(t.id)?' dim':'')+(detail&&detail.id===t.id?' sel':''));
     n.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;n.title=`${t.title} (${v.label}, ${t.owner||'담당 미정'}, ${span(t)})`;
     n.setAttribute('aria-label',n.title);n.append(marked('b','',v.icon,t.title));if(!compact&&h>=54)n.append(el('span','meta',(t.owner||'담당 미정')+' · '+span(t)));if(!compact&&h>=110&&t.note&&!narrow)n.append(el('span','note',t.note));
     n.onpointerenter=e=>{if(e.pointerType==='mouse'){hovered=t.id;highlight()}};n.onpointerleave=()=>{if(hovered===t.id){hovered=null;highlight()}};
@@ -158,8 +195,34 @@ async function change(kind,id,values,message){try{await patch(kind,id,values);to
 function withRecord(note,text){const who=me(),line='['+md(iso(today()))+(who?' '+who:'')+'] '+text.trim(),all=[note,line].filter(Boolean).join('\n');if(all.length>3000)throw new Error('기록은 항목마다 3,000자까지 쌓을 수 있습니다. 수정하기에서 오래된 내용을 줄여 주세요.');return all}
 // 이 작업 뒤에 이어진 작업을 끝까지 찾는다.
 function followers(id){const found=[],queue=[id];while(queue.length){const now=queue.shift();for(const t of state.tasks)if(t.predecessor===now&&!found.includes(t)){found.push(t);queue.push(t.id)}}return found}
-function openDetail(kind,id){if(!['dashboard','missions'].includes(currentView()))return openEditor(kind,id);detail={kind,id};hovered=null;hiddenGoals.delete(kind==='tasks'?state.tasks.find(t=>t.id===id)?.goal||'':id);renderDetail();draw();$('detail').scrollTop=0;const host=$(currentView()==='missions'?'missionInfo':'dashInfo');if(!stacked())host.scrollTop=0;$('detail').querySelector('button')?.focus({preventScroll:true})}
-function closeDetail(){if(!detail)return;detail=null;renderDetail();draw()}
+function openDetail(kind,id){if(!['dashboard','missions'].includes(currentView()))return openEditor(kind,id);detail={kind,id};hovered=null;hiddenGoals.delete(kind==='tasks'?state.tasks.find(t=>t.id===id)?.goal||'':id);const mission=currentView()==='missions'&&kind==='tasks',near=mission&&scale<BASE_SCALE;if(near)scale=BASE_SCALE;renderDetail();draw();if(near)focusTask(id);$('detail').scrollTop=0;const host=$(currentView()==='missions'?'missionInfo':'dashInfo');if(!stacked())host.scrollTop=0;$('detail').querySelector('button')?.focus({preventScroll:true});if(stacked()&&currentView()==='missions')globalThis.scrollTo?.(0,0)}
+function closeDetail(){if(!detail)return;detail=null;planDraft=null;renderDetail();draw()}
+// 세부 계획 세우기. 쓰던 내용은 다른 팀원의 저장으로 화면을 다시 그려도 남긴다.
+let planDraft=null;
+const savePlan=(id,edit)=>{const t=state.tasks.find(t=>t.id===id);if(!t)throw new Error('이미 삭제된 항목입니다.');return patch('tasks',id,{steps:edit(structuredClone(t.steps||[]))})};
+function planSection(t){
+  const steps=stepsOf(t),box=el('section');box.id='plan';box.append(el('h2','','세부 계획'+(steps.length?' · '+steps.length+'개 중 '+steps.filter(s=>s.done).length+'개 완료':'')));
+  if(planDraft?.task!==t.id){const last=steps.at(-1),next=last?iso(Math.min(day(last.end)+1,day(t.end))):t.start;planDraft={task:t.id,id:null,title:'',start:next<t.start?t.start:next,end:next<t.start?t.start:next}}
+  const d=planDraft,run=async(edit,message)=>{try{await savePlan(t.id,edit);toast(message)}catch(e){toast(e.message)}};
+  for(const s of steps){
+    const row=el('div','plan-row'+(d.id===s.id?' editing':'')),tick=el('input'),name=el('button','link'),del=el('button','link danger-link','삭제');tick.type='checkbox';tick.checked=s.done;tick.setAttribute('aria-label',s.title+' 완료');
+    tick.onchange=()=>run(all=>all.map(x=>x.id===s.id?{...x,done:tick.checked}:x),tick.checked?'단계를 완료했습니다.':'다시 진행 중으로 바꿨습니다.');
+    name.append(el('b',s.done?'struck':'',s.title),el('span','muted',span(s)+(outside(s,t)?' · 작업 기간 밖':!s.done&&day(s.end)<today()?' · 기한 지남':'')));name.title='눌러서 고치기';
+    name.onclick=()=>{planDraft={task:t.id,id:s.id,title:s.title,start:s.start,end:s.end};renderDetail();$('planTitle').focus()};
+    del.setAttribute('aria-label',s.title+' 삭제');del.onclick=()=>{if(!confirm('‘'+s.title+'’ 단계를 삭제할까요?'))return;if(d.id===s.id)planDraft=null;run(all=>all.filter(x=>x.id!==s.id),'단계를 삭제했습니다.')};
+    row.append(tick,name,del);box.append(row);
+  }
+  if(!steps.length)box.append(el('p','muted','이 작업을 어떤 순서로 할지 나눠 적으면 ‘내 임무’의 작업 칸 안에 타임라인으로 보입니다.'));
+  const form=el('form','plan-form'),input=(id,label,type,key)=>{const l=el('label','',label),i=el('input');i.id=id;i.type=type;i.value=d[key];i.required=true;i.oninput=()=>{d[key]=i.value;if(key==='start'&&d.end<d.start){d.end=d.start;end.children[0].value=d.end}};if(type==='date'){i.min=t.start;i.max=t.end}else{i.maxLength=200;i.autocomplete='off';i.placeholder='예: 촬영 장소 확인'}l.append(i);return l};
+  const title=input('planTitle',d.id?'단계 고치기':'새 단계','text','title'),start=input('planStart','시작','date','start'),end=input('planEnd','끝','date','end'),add=el('button','primary',d.id?'고친 내용 저장':'단계 추가');add.type='submit';
+  const foot=el('div','row');foot.append(add);if(d.id){const no=el('button','','취소');no.type='button';no.onclick=()=>{planDraft=null;renderDetail()};foot.append(no)}
+  form.append(title,start,end,foot);
+  form.onsubmit=async e=>{e.preventDefault();const name=d.title.trim();if(!name)return toast('단계 이름을 적어 주세요.');if(d.start<t.start||d.end>t.end)return toast('작업 기간('+span(t)+') 안의 날짜를 골라 주세요.');if(d.end<d.start)return toast('끝나는 날은 시작일 이후여야 합니다.');
+    add.disabled=true;planDraft=null;const value={title:name,start:d.start,end:d.end};
+    try{await savePlan(t.id,all=>d.id?all.map(x=>x.id===d.id?{...x,...value}:x):[...all,{id:crypto.randomUUID(),...value,done:false}]);toast(d.id?'단계를 고쳤습니다.':'단계를 추가했습니다.');$('planTitle')?.focus({preventScroll:true})}
+    catch(err){planDraft=d;renderDetail();toast(err.message)}};
+  box.append(form);return box;
+}
 function noteBox(text){const box=el('div','record');for(const part of text.split(/(https:\/\/discord\.com\/\S+)/)){if(/^https:\/\/discord\.com\//.test(part)){const a=el('a','','Discord 대화 보기');a.href=part;a.target='_blank';a.rel='noopener';box.append(a)}else if(part)box.append(document.createTextNode(part))}return box}
 function renderDetail(){
   const box=$('detail'),view=currentView();if(!box)return;
@@ -168,19 +231,21 @@ function renderDetail(){
   const host=$(view==='missions'?'missionInfo':'dashInfo');for(const id of ['dashInfo','missionInfo'])$(id).classList.toggle('has-detail',!!item&&$(id)===host);
   box.classList.toggle('hidden',!item);if(!item)return box.replaceChildren();
   // 다른 팀원의 저장으로 다시 그려도 쓰던 기록은 남긴다.
-  const typing=$('recordText'),draft=typing&&box.dataset.item===item.id?typing.value:'',focused=typing&&document.activeElement===typing;box.dataset.item=item.id;
+  const typing=$('recordText'),draft=typing&&box.dataset.item===item.id?typing.value:'',focused=typing&&document.activeElement===typing,planFocus=['planTitle','planStart','planEnd'].find(id=>document.activeElement&&document.activeElement===$(id));box.dataset.item=item.id;
   if(box.parentNode!==host)host.append(box);
   const {kind,id}=detail,back=el('button','link','← 전체 정보로');back.onclick=closeDetail;back.style.justifySelf='start';
   const head=el('div'),facts=el('dl','facts'),fact=(name,...value)=>{const d=el('div'),dd=el('dd');dd.append(...value);d.append(el('dt','',name),dd);facts.append(d)};
   const jump=(k,x)=>{const b=el('button','link',x.title);b.onclick=()=>openDetail(k,x.id);return b},section=(name,...nodes)=>{const s=el('section');s.append(el('h2','',name),...nodes);return s};
   const parts=[back,head,facts];
+  // 휴대폰의 내 임무는 위에 작업 정보, 아래에 이 작업만 또렷한 타임라인이 이어진다.
+  if(view==='missions'&&kind==='tasks'){const bar=el('div','between'),down=el('button','back only-phone','이 작업의 타임라인 ↓');down.onclick=()=>showDay(day(item.start),.3);bar.append(back,down);parts[0]=bar}
   if(kind==='tasks'){
     const v=look(item),pred=state.tasks.find(t=>t.id===item.predecessor),next=state.tasks.filter(t=>t.predecessor===id),goal=state.goals.find(g=>g.id===item.goal);
     head.append(marked('span','badge '+v.cls,v.icon,v.label),el('h1','',item.title));
     fact('담당자',item.owner||'담당 미정');fact('기간',span(item)+' ('+(day(item.end)-day(item.start)+1)+'일)');
     fact('앞 작업',pred?jump('tasks',pred):'없음');fact('다음 작업',...(next.length?next.map(t=>jump('tasks',t)):['없음']));if(goal)fact('목표',jump('goals',goal));
     const seg=el('div','segments');for(const name of Object.keys(colors)){const b=el('button','',name);b.setAttribute('aria-pressed',item.status===name?'true':'false');b.onclick=()=>item.status===name||change('tasks',id,{status:name},'상태를 ‘'+name+'’(으)로 바꿨습니다.');seg.append(b)}
-    parts.push(section('상태',seg));
+    parts.push(section('상태',seg),planSection(item));
     const after=item.status==='완료'?[]:followers(id);
     if(after.length){const list=el('div');for(const t of after){const b=el('button','line');b.append(el('span','',t.title),el('span','muted',(t.owner||'담당 미정')+' · '+span(t)));b.onclick=()=>openDetail('tasks',t.id);list.append(b)}parts.push(section((isLate(item)?(today()-day(item.end))+'일 지났습니다. ':'')+'늦어지면 함께 밀릴 수 있는 일 '+after.length+'개',list))}
   }else if(kind==='goals'){
@@ -198,7 +263,7 @@ function renderDetail(){
     try{const values={note:withRecord(item.note,(deciding?'결정: ':'')+text)};if(deciding)values.done=true;input.value='';try{await patch(kind,id,values)}catch(e){const now=$('recordText');if(now)now.value=text;throw e}toast(deciding?'결정을 기록했습니다.':'기록을 남겼습니다.')}catch(e){toast(e.message)}finally{add.disabled=false}};
   parts.push(section(kind==='decisions'?'배경과 결정 기록':'내용과 기록',item.note?noteBox(item.note):el('p','muted','아직 기록이 없습니다.'),label,add));add.style.marginTop='8px';
   const edit=el('button','','수정하기');edit.onclick=()=>openEditor(kind,id);const foot=el('div','row');foot.append(edit);parts.push(foot);
-  box.replaceChildren(...parts);if(focused)input.focus({preventScroll:true});
+  box.replaceChildren(...parts);if(focused)input.focus({preventScroll:true});else if(planFocus)$(planFocus)?.focus({preventScroll:true});
 }
 // 대시보드 왼쪽 정보: 목표 진행, 먼저 확인할 것, 지금 하는 일
 function renderInfo(){
@@ -216,7 +281,7 @@ function renderInfo(){
 function field(name,title,value,type='text',options=[]){const label=el('label','',title);let input;if(type==='textarea')input=el('textarea');else if(type==='select'){input=el('select');for(const [v,t]of options){const o=el('option','',t);o.value=v;input.append(o)}}else{input=el('input');input.type=type}input.name=name;input.value=value??'';if(name==='title')input.required=true;if(type==='date')input.required=true;if(type==='checkbox')input.checked=!!value;label.append(input);return label}
 function openEditor(kind,id){if(!state)return;const item=kind==='project'?state.project:state[kind].find(x=>x.id===id)||{};editing={kind,id};$('listing').close();$('error').textContent='';$('formTitle').textContent={project:'프로젝트 편집',goals:'목표',tasks:'작업',decisions:'결정 요청'}[kind]+(kind==='project'?'':id?' 편집':' 추가');const f=$('fields');f.replaceChildren();f.append(field('title','제목',item.title));if(kind==='project'){f.append(field('purpose','목적',item.purpose,'textarea'),field('success','성공 조건',item.success,'textarea'))}if(kind==='project'||kind==='tasks'){f.append(field('start','시작일',item.start||iso(today()),'date'),field('end','종료일',item.end||iso(today()+3),'date'))}else f.append(field('due','기한',item.due||iso(today()+7),'date'),field('done','완료 / 결정 완료',item.done,'checkbox'));
 if(kind==='tasks'){const owner=field('owner','담당자',item.owner);if(cloudMode)owner.children[0].setAttribute('list','teamNames');f.append(owner,field('status','상태',item.status||'예정','select',Object.keys(colors).map(v=>[v,v])),field('predecessor','선행 작업 (완료 후 시작)',item.predecessor,'select',[['','없음'],...state.tasks.filter(t=>t.id!==id).map(t=>[t.id,t.title])]),field('goal','연결 목표',item.goal,'select',[['','없음'],...state.goals.map(g=>[g.id,g.title])]));const pred=state.tasks.find(t=>t.id===item.predecessor);if(pred)f.append(el('p','detail-info','선행 작업 종료: '+pred.end+' · '+pred.title))}if(kind!=='project')f.append(field('note',kind==='decisions'?'배경·선택지·관련 의견':'내용·진행 상황',item.note,'textarea'));$('remove').classList.toggle('hidden',!id||kind==='project');$('editor').showModal()}
-$('form').onsubmit=async e=>{e.preventDefault();const next=structuredClone(state),data=Object.fromEntries(new FormData(e.target));for(const name of ['done'])if(e.target.elements[name])data[name]=e.target.elements[name].checked;const {kind,id}=editing;if(kind==='project')next.project=data;else{data.id=id||crypto.randomUUID();const i=next[kind].findIndex(x=>x.id===id);if(i<0)next[kind].push(data);else next[kind][i]=data}try{await save(next);$('editor').close();toast('저장했습니다.')}catch(err){$('error').textContent=err.message}};
+$('form').onsubmit=async e=>{e.preventDefault();const next=structuredClone(state),data=Object.fromEntries(new FormData(e.target));for(const name of ['done'])if(e.target.elements[name])data[name]=e.target.elements[name].checked;const {kind,id}=editing;if(kind==='project')next.project=data;else{data.id=id||crypto.randomUUID();const i=next[kind].findIndex(x=>x.id===id);if(i<0)next[kind].push(data);else{const old=next[kind][i];next[kind][i]={...old,...data};if(old.steps?.length)next[kind][i].steps=movedSteps(old,data)}}try{await save(next);$('editor').close();toast('저장했습니다.')}catch(err){$('error').textContent=err.message}};
 $('remove').onclick=async()=>{const {kind,id}=editing;if(!confirm('이 항목을 삭제할까요? 연결된 목표·선행 작업 참조도 해제됩니다.'))return;const next=structuredClone(state);next[kind]=next[kind].filter(x=>x.id!==id);for(const t of next.tasks){if(kind==='goals'&&t.goal===id)t.goal='';if(kind==='tasks'&&t.predecessor===id)t.predecessor=''}try{await save(next);$('editor').close()}catch(e){$('error').textContent=e.message}};
 function listing(title,items,kind){$('listTitle').textContent=title;$('listItems').replaceChildren();for(const t of items){const row=el('div','list-item');const b=el('button','',(t.done?'완료 · ':'')+t.title+' · '+(t.due||t.end));b.onclick=()=>{$('listing').close();if(kind==='tasks')focusTask(t.id);openDetail(kind,t.id)};row.append(b);$('listItems').append(row)}if(!items.length)$('listItems').append(el('p','muted','해당 항목이 없습니다.'));$('listing').showModal()}
 // 넓은 화면은 타임라인 안에서, 휴대폰은 화면 전체가 스크롤된다.
@@ -324,10 +389,11 @@ function missionTasks(){const who=missionWho(),mine=state.tasks.filter(t=>(t.own
 // 지금 할 일 하나: 늦은 일, 진행 중인 일, 앞 작업이 끝난 예정 작업 순서로 고른다.
 function renderNow(who){const box=$('nowTask');box.replaceChildren();const groups=missionGroups(who),done=t=>!t.predecessor||state.tasks.find(x=>x.id===t.predecessor)?.status==='완료',t=groups[0][2].find(isLate)||groups[1][2][0]||groups[2][2].find(done)||groups[0][2][0];if(!t)return;
 const v=look(t),card=el('article','panel now '+v.cls),pred=state.tasks.find(x=>x.id===t.predecessor),next=state.tasks.filter(x=>x.predecessor===t.id&&x.status!=='완료'),row=el('div','row');card.append(el('div','muted','지금 할 일'),el('h1','',t.title),marked('p','',v.icon,v.label+' · '+md(t.end)+'까지'+(isLate(t)?' ('+(today()-day(t.end))+'일 지남)':'')));
+const step=stepsOf(t).find(s=>!s.done);if(step)card.append(el('p','','다음 단계: '+step.title+' ('+span(step)+')'));
 if(pred&&pred.status!=='완료')card.append(el('p','','먼저 끝나야 하는 일: '+pred.title+' ('+(pred.owner||'담당 미정')+')'));if(next.length)card.append(el('p','','끝나면 시작하는 일: '+next.map(x=>x.title+(x.owner?' ('+x.owner+')':'')).join(', ')));
 const go1=el('button','primary',t.status==='진행 중'?'끝냈어요':'시작하기');go1.onclick=()=>change('tasks',t.id,{status:t.status==='진행 중'?'완료':'진행 중'},t.status==='진행 중'?'완료로 표시했습니다.':'진행 중으로 바꿨습니다.');const more=el('button','','자세히');more.onclick=()=>openDetail('tasks',t.id);row.style.marginTop='10px';row.append(go1,more);card.append(row);box.append(card)}
-function renderMissions(){if(!state)return;const list=members(),sel=$('member'),saved=savedMember();const who=list.includes(saved)?saved:(list[0]??'');sel.replaceChildren();for(const m of list){const o=el('option','',m||'담당 미정');o.value=m;sel.append(o)}sel.value=who;renderNow(who);$('missionList').replaceChildren();if(!list.length){$('missionList').append(el('p','muted','아직 작업이 없습니다. 대시보드에서 작업을 추가하고 담당자를 지정하세요.'));for(const id of ['mIssue','mDoing','mTodo','mDone'])$(id).textContent='0';return}const goals=new Map(state.goals.map(g=>[g.id,g.title]));for(const [title,count,items] of missionGroups(who)){$(count).textContent=items.length;if(!items.length)continue;const g=el('section','group');g.append(el('h2','',title+' '+items.length));for(const t of items){const b=el('button','mission-item');b.style.setProperty?.('--task-color',colors[t.status]);b.append(el('b','',t.title),el('span','meta',span(t)+' · '+t.status+(t.goal&&goals.has(t.goal)?' · 목표: '+goals.get(t.goal):'')));b.onclick=()=>{focusTask(t.id);openDetail('tasks',t.id)};g.append(b)}$('missionList').append(g)}}
-$('member').onchange=e=>{chosenMember=e.target.value;detail=null;renderDetail();renderMissions();draw()};
+function renderMissions(){if(!state)return;const list=members(),sel=$('member'),saved=savedMember();const who=list.includes(saved)?saved:(list[0]??'');sel.replaceChildren();for(const m of list){const o=el('option','',m||'담당 미정');o.value=m;sel.append(o)}sel.value=who;renderNow(who);$('missionList').replaceChildren();if(!list.length){$('missionList').append(el('p','muted','아직 작업이 없습니다. 대시보드에서 작업을 추가하고 담당자를 지정하세요.'));for(const id of ['mIssue','mDoing','mTodo','mDone'])$(id).textContent='0';return}const goals=new Map(state.goals.map(g=>[g.id,g.title]));for(const [title,count,items] of missionGroups(who)){$(count).textContent=items.length;if(!items.length)continue;const g=el('section','group');g.append(el('h2','',title+' '+items.length));for(const t of items){const b=el('button','mission-item');b.style.setProperty?.('--task-color',colors[t.status]);b.append(el('b','',t.title),el('span','meta',span(t)+' · '+t.status+(planCount(t)&&' · '+planCount(t))+(t.goal&&goals.has(t.goal)?' · 목표: '+goals.get(t.goal):'')));b.onclick=()=>{focusTask(t.id);openDetail('tasks',t.id)};g.append(b)}$('missionList').append(g)}}
+$('member').onchange=e=>{chosenMember=e.target.value;detail=null;renderDetail();renderMissions();draw();if(!stacked())showDay(today())};
 // 설치형 앱(PWA). 파일 직접 실행이나 지원하지 않는 브라우저에서는 건너뛴다.
 if(!localMode&&globalThis.navigator&&'serviceWorker' in navigator&&globalThis.isSecureContext)navigator.serviceWorker.register('sw.js').catch(()=>{});
 
