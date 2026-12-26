@@ -100,7 +100,7 @@ function movedSteps(old,now){const by=day(now.start)-day(old.start);return by&&b
 function planCard(t,box,compact){ // box: 카드의 폭 w와 높이 h
   const v=look(t),{w,h}=box,steps=stepsOf(t).filter(s=>s.end>=t.start&&s.start<=t.end),side=w<210,n=el('div','task plan '+v.cls+(side?' slim':'')+(h<54?' tight':'')),head=el('button','plan-head');
   const headW=compact?w-(steps.length?18:0):steps.length?side?26:Math.min(150,Math.round(w*.36)):w;
-  head.style.width=headW+'px';head.append(marked('b','',v.icon,t.title));if(!compact&&h>=54&&!(side&&steps.length))head.append(el('span','meta',span(t)+(steps.length?' · '+planCount(t):'')));
+  head.style.width=headW+'px';head.append(marked('b','',v.icon,t.title));if(!compact&&h>=54&&!(side&&steps.length))head.append(el('span','meta',((t.owner||'').trim()===missionWho()?'':(t.owner||'담당 미정')+' · ')+span(t)+(steps.length?' · '+planCount(t):'')));
   if(!compact&&!steps.length&&h>=74)head.append(el('span','plan-hint','+ 세부 계획 세우기'));
   head.onclick=()=>openDetail('tasks',t.id);n.append(head);if(!steps.length)return {node:n,head};
   // 날짜가 겹치는 단계는 옆 칸으로 나눈다.
@@ -122,7 +122,7 @@ function linkPath(a,b){ // 앞 작업 a에서 다음 작업 b로 가는 화살�
   if(a.side===b.side&&a.x!==b.x){const x2=a.x<b.x?b.x:b.x+b.w,y2=b.y+Math.min(20,(b.b-b.y)/2);return `M${ax} ${a.b}C${ax} ${y2} ${ax} ${y2} ${x2} ${y2}`}
   const m=(a.b+b.y)/2;return `M${ax} ${a.b}C${ax} ${m} ${bx} ${m} ${bx} ${b.y}`;
 }
-function drawTimeline(vp,box,sides,all,dim=new Set()){
+function drawTimeline(vp,box,sides,all){
   if(!state||!vp.clientWidth)return;
   const main=vp===viewport,shown=id=>!main||!hiddenGoals.has(id||''),tasks=all.filter(t=>shown(t.goal));marks=[];
   const p=state.project,dates=[day(p.start),day(p.end),...tasks.flatMap(t=>[day(t.start),day(t.end)])],lo=Math.min(...dates),hi=Math.max(...dates);
@@ -152,7 +152,7 @@ function drawTimeline(vp,box,sides,all,dim=new Set()){
   for(const s of spots.values()){const from=spots.get(s.t.predecessor);if(!from)continue;const bad=from.t.status==='차단'||isLate(from.t);const n=svgEl('path',{class:'edge',d:linkPath(from,s),fill:'none',stroke:bad?'#e11d48':'#6366f1','marker-end':`url(#${box.id}${bad?'bad':'ok'})`});marks.push({node:n,ids:[from.t.id,s.t.id]});svg.append(n)}
   box.append(svg);
   for(const {t,x,y,b,w} of spots.values()){
-    const v=look(t),h=b-y,own=!main&&!dim.has(t.id);
+    const v=look(t),h=b-y,own=!main;
     if(own){
       // 고른 작업은 옅어진 다른 작업 위로, 옆으로 밀지 않아도 다 보이는 자리에 넓게 펼친다.
       const picked=detail?.id===t.id,right=x>axis,full=picked?Math.min(720,W-dateW-(narrow?12:30)):w,at=picked?Math.max(dateW+4,Math.min(W-full-8,right?x:x+w-full)):x,{node,head}=planCard(t,{w:full,h},compact);if(picked)node.classList.add('sel');node.style.cssText=`left:${at}px;top:${y}px;width:${full}px;height:${h}px`;
@@ -160,7 +160,7 @@ function drawTimeline(vp,box,sides,all,dim=new Set()){
       node.onpointerenter=e=>{if(e.pointerType==='mouse'){hovered=t.id;highlight()}};node.onpointerleave=()=>{if(hovered===t.id){hovered=null;highlight()}};
       marks.push({node,ids:[t.id]});box.append(node);continue;
     }
-    const n=el('button','task '+v.cls+(h<54?' tight':h<92?' short':'')+(dim.has(t.id)?' dim':'')+(detail&&detail.id===t.id?' sel':''));
+    const n=el('button','task '+v.cls+(h<54?' tight':h<92?' short':'')+(detail&&detail.id===t.id?' sel':''));
     n.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;n.title=`${t.title} (${v.label}, ${t.owner||'담당 미정'}, ${span(t)})`;
     n.setAttribute('aria-label',n.title);n.append(marked('b','',v.icon,t.title));if(!compact&&h>=54)n.append(el('span','meta',(t.owner||'담당 미정')+' · '+span(t)));if(!compact&&h>=110&&t.note&&!narrow)n.append(el('span','note',t.note));
     n.onpointerenter=e=>{if(e.pointerType==='mouse'){hovered=t.id;highlight()}};n.onpointerleave=()=>{if(hovered===t.id){hovered=null;highlight()}};
@@ -187,7 +187,7 @@ function drawTimeline(vp,box,sides,all,dim=new Set()){
   highlight();
 }
 const goalTone=id=>{const i=state.goals.findIndex(g=>g.id===id);return i<0?5:i%5};
-function draw(){if(!state)return;const moved=syncFocus();const risky=issues().length>0;if(!risky)riskOnly=false;$('focusRisk').classList.toggle('hidden',!risky);$('focusRisk').setAttribute('aria-pressed',String(riskOnly));$('zoom').textContent=Math.round(scale/BASE_SCALE*100)+'%';if(currentView()!=='missions')return drawTimeline(viewport,world,$('sides'),state.tasks);const {tasks,dim}=missionTasks();drawTimeline($('mViewport'),$('mWorld'),$('mSides'),tasks,dim);frameFocus(moved)}
+function draw(){if(!state)return;const moved=syncFocus();const risky=issues().length>0;if(!risky)riskOnly=false;$('focusRisk').classList.toggle('hidden',!risky);$('focusRisk').setAttribute('aria-pressed',String(riskOnly));$('zoom').textContent=Math.round(scale/BASE_SCALE*100)+'%';if(currentView()!=='missions')return drawTimeline(viewport,world,$('sides'),state.tasks);drawTimeline($('mViewport'),$('mWorld'),$('mSides'),missionTasks().tasks);frameFocus(moved)}
 // 내 임무에서 작업 하나를 고르면 그 작업에 머문다. 작업이 화면에 꽉 차는 크기가 축소의 한계이고, 작업 밖으로는 스크롤되지 않는다.
 // 한계에서 더 스크롤하면 무겁게 끌리면서, 그 방향에 있는 이전·이후 작업이 끄는 만큼 선명해졌다가 놓으면 돌아온다.
 const FOCUS_PAD=34,PULL_MAX=170;
@@ -210,7 +210,7 @@ function frameFocus(moved){
   for(const id of ['peekBefore','peekAfter'])$(id).classList.toggle('hidden',!t);
   if(!t)return;
   $('peekBefore').style.top=vp.offsetTop+'px';
-  const shown=missionTasks().tasks.filter(x=>x.id!==t.id),before=shown.filter(x=>x.id===t.predecessor||x.start<t.start).sort((a,b)=>(b.id===t.predecessor)-(a.id===t.predecessor)||b.end.localeCompare(a.end)),after=shown.filter(x=>!before.includes(x)).sort((a,b)=>(b.predecessor===t.id)-(a.predecessor===t.id)||a.start.localeCompare(b.start));
+  const {tasks,near}=missionTasks(),shown=[...tasks,...near].filter(x=>x.id!==t.id),before=shown.filter(x=>x.id===t.predecessor||x.start<t.start).sort((a,b)=>(b.id===t.predecessor)-(a.id===t.predecessor)||b.end.localeCompare(a.end)),after=shown.filter(x=>!before.includes(x)).sort((a,b)=>(b.predecessor===t.id)-(a.predecessor===t.id)||a.start.localeCompare(b.start));
   const fill=(id,name,list,linked,none)=>{const row=el('div','peek-row');for(const x of list.slice(0,3)){const v=look(x),b=el('button','peek-card '+v.cls);b.append(el('span','meta',linked(x)?name==='이전 작업'?'이 작업 바로 앞':'이 작업 다음':name),marked('b','',v.icon,x.title),el('span','meta',(x.owner||'담당 미정')+' · '+span(x)));b.onclick=()=>{openDetail('tasks',x.id);if(stacked())showFocus()};row.append(b)}if(!list.length)row.append(el('p','muted',none));$(id).replaceChildren(row)};
   fill('peekBefore','이전 작업',before,x=>x.id===t.predecessor,'이보다 먼저 하는 작업이 없습니다.');fill('peekAfter','이후 작업',after,x=>x.predecessor===t.id,'이다음에 하는 작업이 없습니다.');
   if(phone)scrollPeeks();else if(moved)vp.scrollTop=focusRange().lo;else holdFocus();
@@ -427,9 +427,10 @@ function members(){return [...new Set([...(cloudMode?[cloud.name]:[]),...state.t
 let chosenMember=null;
 function savedMember(){return chosenMember!==null?chosenMember:me()}
 function missionGroups(who){const mine=state.tasks.filter(t=>(t.owner||'').trim()===who).sort((a,b)=>a.end.localeCompare(b.end)||a.title.localeCompare(b.title,'ko'));const late=new Set(issues().map(t=>t.id));return [['늦음·차단','mIssue',mine.filter(t=>late.has(t.id))],['진행 중','mDoing',mine.filter(t=>!late.has(t.id)&&t.status==='진행 중')],['예정','mTodo',mine.filter(t=>!late.has(t.id)&&t.status==='예정')],['완료','mDone',mine.filter(t=>t.status==='완료')]]}
-// 내 일과, 바로 앞뒤로 이어진 다른 사람의 일(흐리게)을 함께 보여 준다.
+// 타임라인에는 내 일만 놓는다. 앞뒤로 이어진 다른 사람의 일(near)은 작업을 골라 한계 밖으로 스크롤할 때만 알려 준다.
+// 그 안내를 눌러 다른 사람의 작업을 골랐을 때는, 고른 동안만 그 작업도 함께 그린다.
 function missionWho(){const list=members(),saved=savedMember();return list.includes(saved)?saved:(list[0]??'')}
-function missionTasks(){const who=missionWho(),mine=state.tasks.filter(t=>(t.owner||'').trim()===who),ids=new Set(mine.map(t=>t.id)),near=state.tasks.filter(t=>!ids.has(t.id)&&(ids.has(t.predecessor)||mine.some(m=>m.predecessor===t.id)));return {tasks:[...mine,...near],dim:new Set(near.map(t=>t.id))}}
+function missionTasks(){const who=missionWho(),at=currentView()==='missions'&&detail?.kind==='tasks'?detail.id:null,tasks=state.tasks.filter(t=>(t.owner||'').trim()===who||t.id===at),ids=new Set(tasks.map(t=>t.id)),near=state.tasks.filter(t=>!ids.has(t.id)&&(ids.has(t.predecessor)||tasks.some(m=>m.predecessor===t.id)));return {tasks,near}}
 // 지금 할 일 하나: 늦은 일, 진행 중인 일, 앞 작업이 끝난 예정 작업 순서로 고른다.
 function renderNow(who){const box=$('nowTask');box.replaceChildren();const groups=missionGroups(who),done=t=>!t.predecessor||state.tasks.find(x=>x.id===t.predecessor)?.status==='완료',t=groups[0][2].find(isLate)||groups[1][2][0]||groups[2][2].find(done)||groups[0][2][0];if(!t)return;
 const v=look(t),card=el('article','panel now '+v.cls),pred=state.tasks.find(x=>x.id===t.predecessor),next=state.tasks.filter(x=>x.predecessor===t.id&&x.status!=='완료'),row=el('div','row');card.append(el('div','muted','지금 할 일'),el('h1','',t.title),marked('p','',v.icon,v.label+' · '+md(t.end)+'까지'+(isLate(t)?' ('+(today()-day(t.end))+'일 지남)':'')));

@@ -269,3 +269,13 @@ test('내 임무에서 고른 작업은 꽉 차는 크기보다 축소되지 않
   assert.equal(app.nodes.get('peekBefore').children[0].children.length,1);
   app.run('closeDetail()');assert.equal(app.run('scale'),42);
 });
+
+test('내 임무 타임라인에는 고른 담당자의 작업만 나오고, 이어진 다른 사람의 작업은 앞뒤 안내로만 나온다',async()=>{
+  const app=browser();app.context.innerWidth=1366;await settle();await app.open();
+  await app.run(`(async()=>{const next=structuredClone(state);const t=(id,a,b,owner,predecessor)=>({id,title:id,start:iso(today()+a),end:iso(today()+b),owner,status:'예정',goal:'',predecessor,note:''});next.tasks=[t('가',0,1,'민수',''),t('나',2,3,'도윤','가'),t('다',4,5,'지은','나')];await save(next)})()`);
+  app.run(`go('missions')`);app.run(`$('member').onchange({target:{value:'도윤'}})`);
+  const ids=k=>app.run(`JSON.stringify(missionTasks().${k}.map(t=>t.id))`);
+  assert.equal(ids('tasks'),'["나"]');assert.equal(ids('near'),'["가","다"]');
+  app.run(`openDetail('tasks','다')`);assert.equal(ids('tasks'),'["나","다"]');
+  app.run('closeDetail()');assert.equal(ids('tasks'),'["나"]');
+});
