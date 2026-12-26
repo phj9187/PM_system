@@ -19,6 +19,9 @@ h1{font-size:22px;line-height:1.3;margin:0}h2{font-size:14px;margin:0 0 8px}p{ma
 /* 상단 */
 header{position:sticky;top:0;z-index:30;min-height:56px;background:#fffffff2;backdrop-filter:blur(6px);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px 14px;padding:8px 16px;flex-wrap:wrap}
 .brand{border:0;background:none;padding:2px;display:flex;align-items:center;gap:8px;font-size:15px;font-weight:700;color:var(--ink)}.brand:hover{background:none}
+/* 프로젝트 안에서는 로고가 ‘내 프로젝트’로 가는 버튼이다. 커서를 올리면 화살표와 글자로 바뀌고, 커서가 없는 휴대폰에서는 늘 그 모습이다. */
+.brand{border:1px solid transparent;padding:4px 10px 4px 5px;margin-left:-6px}.swap{display:grid;place-items:center}.swap>*{grid-area:1/1;transition:opacity .15s}.name.swap{justify-items:start}.swap>:last-child{opacity:0}
+.in-project .brand:is(:hover,:focus-visible){border-color:#c7d2fe;background:#f5f6ff}.in-project .brand:is(:hover,:focus-visible) .swap>:first-child{opacity:0}.in-project .brand:is(:hover,:focus-visible) .swap>:last-child{opacity:1}
 .logo{width:28px;height:28px;border-radius:8px;background:var(--indigo);color:#fff;display:grid;place-items:center;font-size:14px;font-weight:700}
 .crumb{font-weight:600;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.crumb:empty{display:none}
 .back{padding:5px 10px;font-size:12px}
@@ -104,7 +107,7 @@ input,textarea,select{border:1px solid #cbd5e1;border-radius:10px;padding:8px 11
 @media(max-width:1100px){.split{grid-template-columns:310px minmax(0,1fr)}}
 /* 휴대폰: 위에 정보, 내리면 타임라인이 이어진다 */
 @media(max-width:859px){
-body{padding-bottom:calc(58px + env(safe-area-inset-bottom))}header{padding:8px 12px;background:#fff;backdrop-filter:none}.crumb{max-width:210px}.in-project .brand .name,#todayChip{display:none}
+body{padding-bottom:calc(58px + env(safe-area-inset-bottom))}header{padding:8px 12px;background:#fff;backdrop-filter:none}.crumb{max-width:210px}#todayChip{display:none}
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:31;border-radius:0;background:#fff;border-top:1px solid var(--line);padding:6px 8px calc(6px + env(safe-area-inset-bottom))}.tab{flex:1;padding:9px 4px}.tab[aria-current=page]{background:#eef2ff;box-shadow:none}
 .split{display:block;height:auto}.info{overflow:visible;border:0;padding:12px 12px 0}.time{padding:12px}.board{display:block;overflow:clip}.viewport{overflow-x:auto;overflow-y:hidden;cursor:auto}
 .toolbar{position:sticky;top:var(--head,57px);z-index:20}
@@ -138,8 +141,9 @@ body{background:#f5f7fb;word-break:keep-all}
 .world.overview.narrow .task{padding:3px 4px;border-left-width:3px}.world.overview.narrow .task b{font-size:11.5px}.world.overview.narrow .task .ico{width:11px;height:11px;margin-right:2px;vertical-align:-1px}
 @media(max-width:859px){.in-project header{position:sticky;padding-right:56px}.in-project #account{position:absolute;right:12px;top:9px;padding:6px 8px}.in-project #account .ico{margin:0;width:18px;height:18px}.in-project .account-label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.in-project .crumb{max-width:170px}}
 .attention .has-late{background:#fff1f2;border-color:#fda4af;color:var(--rose)}.attention .has-dec{background:#fffbeb;border-color:#fcd34d;color:var(--amber)}
+@media(max-width:859px),(hover:none){.in-project .brand{border-color:var(--line)}.in-project .brand .swap>:first-child{opacity:0}.in-project .brand .swap>:last-child{opacity:1}}
 </style></head><body>
-<header><div class="row"><button id="brand" class="brand" aria-label="내 프로젝트 목록으로"><span class="logo" aria-hidden="true">F</span><span class="name">플로우보드</span></button><button id="backToProjects" class="back hidden">← 내 프로젝트</button><span id="crumb" class="crumb"></span><span id="headChips" class="row hidden"><span id="todayChip" class="chip dark"></span></span></div>
+<header><div class="row"><button id="brand" class="brand" aria-label="내 프로젝트 목록으로"><span class="logo swap" aria-hidden="true"><span>F</span><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8H3.5M7.5 4L3.5 8l4 4"/></svg></span><span class="name swap" aria-hidden="true"><span>플로우보드</span><span>내 프로젝트</span></span></button><span id="crumb" class="crumb"></span><span id="headChips" class="row hidden"><span id="todayChip" class="chip dark"></span></span></div>
 <div class="row"><nav id="projectTabs" class="tabs" aria-label="프로젝트 화면"><button class="tab" data-view="home" aria-current="page">프로젝트 홈</button><button class="tab" data-view="dashboard">대시보드</button><button class="tab" data-view="missions">내 임무</button></nav><span id="chatLink" class="chat-link" title="팀 채팅은 Discord에서 합니다.">팀 채팅 · Discord (연결 전)</span><button id="account" class="back hidden" aria-haspopup="dialog"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.4" r="2.6"/><path d="M2.8 13.6c.6-2.7 2.6-4 5.2-4s4.6 1.3 5.2 4"/></svg><span class="account-label">내 계정</span></button></div></header>
 <section id="loginView" class="view hidden" aria-label="로그인"><div class="login panel"><div class="logo" aria-hidden="true">F</div><h1>플로우보드</h1><p>팀의 목표와 할 일을 한눈에 봅니다.</p><button id="login" class="primary" disabled>로그인 상태 확인 중…</button><p id="loginError" class="error" role="alert"></p><p class="muted">팀에서 쓰는 Discord 계정으로 들어옵니다. 로그인할 때 앱은 이름과 이메일만 받습니다.</p></div></section>
 <section id="projectsView" class="view" aria-label="내 프로젝트 목록"><div class="home"><div class="between"><h1>내 프로젝트</h1><button id="newProject" class="primary">새 프로젝트</button></div>

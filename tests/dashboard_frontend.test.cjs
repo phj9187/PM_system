@@ -133,14 +133,14 @@ test('새 프로젝트는 이름을 받아 만들고, 같은 이름은 막으며
   app.nodes.get('newProjectTitle').value='첫째';
   await app.nodes.get('newProjectForm').onsubmit({preventDefault(){}});
   assert.equal(app.nodes.get('projectTitle').textContent,'첫째');
-  await app.nodes.get('backToProjects').onclick();
+  await app.nodes.get('brand').onclick();
   assert.equal(app.run('parseHash().view'),'projects');
   app.nodes.get('newProject').onclick();app.nodes.get('newProjectTitle').value='첫째';
   await app.nodes.get('newProjectForm').onsubmit({preventDefault(){}});
   assert.match(app.nodes.get('newProjectError').textContent,/같은 이름/);
   app.nodes.get('newProjectTitle').value='둘째';
   await app.nodes.get('newProjectForm').onsubmit({preventDefault(){}});
-  await app.nodes.get('backToProjects').onclick();
+  await app.nodes.get('brand').onclick();
   assert.equal(app.run('projects.length'),2);
   const titles=app.nodes.get('projectList').children.map(c=>c.children[1].textContent).sort();
   assert.equal(JSON.stringify(titles),JSON.stringify(['둘째','첫째']));
