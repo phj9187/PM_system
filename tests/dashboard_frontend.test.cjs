@@ -255,3 +255,17 @@ test('세부 계획은 작업에 저장되고, 편집해도 남으며, 작업을
   await assert.rejects(app.run(`savePlan('t',all=>all.map(s=>({...s,end:'2026-11-01'})))`));
   assert.equal(app.run('state.tasks[0].steps[0].end'),'2026-12-02');
 });
+
+test('내 임무에서 고른 작업은 꽉 차는 크기보다 축소되지 않고, 닫으면 원래 크기로 돌아온다',async()=>{
+  const app=browser();app.nodes.get('mViewport').clientHeight=668;app.context.innerWidth=1366;await settle();await app.open();
+  await app.run(`(async()=>{const next=structuredClone(state);const t=(id,a,b,predecessor)=>({id,title:id,start:iso(today()+a),end:iso(today()+b),owner:'민지',status:'예정',goal:'',predecessor,note:''});next.tasks=[t('앞',0,1,''),t('고른',2,6,'앞'),t('뒤',7,60,'고른')];await save(next)})()`);
+  app.run(`go('missions')`);app.run(`openDetail('tasks','고른')`);
+  assert.equal(app.run('scale'),120); // (668-34*2)/5일
+  app.run('zoom(.1)');assert.equal(app.run('scale'),120);
+  app.run('zoom(1.4)');assert.equal(app.run('scale'),168);
+  // 한계 안에서는 스크롤만 하고, 넘으면 넘은 쪽 작업이 나타난다.
+  app.run(`$('mViewport').scrollTop=focusRange().lo;scrollFocus(-100)`);
+  assert.ok(app.run('pull')<0);assert.ok(app.nodes.get('peekBefore').style.opacity>0);assert.equal(app.nodes.get('peekAfter').style.opacity,0);
+  assert.equal(app.nodes.get('peekBefore').children[0].children.length,1);
+  app.run('closeDetail()');assert.equal(app.run('scale'),42);
+});

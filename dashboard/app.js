@@ -61,7 +61,7 @@ const ICONS={done:'M3 8.5l3.2 3.2L13 4.5',late:'M8 2.5L14 13.5H2zM8 6.5v3.2M8 11
 function icon(kind){const fill=kind==='doing'||kind==='block'?'currentColor':'none',s=svgEl('svg',{class:'ico',viewBox:'0 0 16 16',fill,stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});s.append(svgEl('path',{d:ICONS[kind]}));return s}
 function marked(tag,cls,kind,text){const n=el(tag,cls);n.append(icon(kind),el('span','',text));return n}
 // 화면 폭과 무관하게 작업의 쪽(왼쪽 0·오른쪽 1), 줄, 세로 위치를 정한다.
-const overviewMode=()=>scale<=BASE_SCALE*.55;
+const overviewMode=()=>!focus&&scale<=BASE_SCALE*.55;
 function arrange(tasks,goals,yOf){
   // 앞뒤로 이어진 작업을 먼저 놓아, 새 작업이 끼어들어도 이어진 줄이 흩어지지 않게 한다.
   const linked=new Set(tasks.filter(t=>tasks.some(x=>x.id===t.predecessor)).flatMap(t=>[t.id,t.predecessor]));
@@ -154,8 +154,8 @@ function drawTimeline(vp,box,sides,all,dim=new Set()){
   for(const {t,x,y,b,w} of spots.values()){
     const v=look(t),h=b-y,own=!main&&!dim.has(t.id);
     if(own){
-      // 고른 작업은 옅어진 다른 작업 위로 넓혀 단계 이름이 잘 보이게 한다.
-      const picked=detail?.id===t.id,right=x>axis,full=picked&&!compact?Math.max(w,Math.min(620,right?width-edge-x:x+w-dateW-8)):w,{node,head}=planCard(t,{w:full,h},compact);if(picked)node.classList.add('sel');node.style.cssText=`left:${right?x:x+w-full}px;top:${y}px;width:${full}px;height:${h}px`;
+      // 고른 작업은 옅어진 다른 작업 위로, 옆으로 밀지 않아도 다 보이는 자리에 넓게 펼친다.
+      const picked=detail?.id===t.id,right=x>axis,full=picked?Math.min(720,W-dateW-(narrow?12:30)):w,at=picked?Math.max(dateW+4,Math.min(W-full-8,right?x:x+w-full)):x,{node,head}=planCard(t,{w:full,h},compact);if(picked)node.classList.add('sel');node.style.cssText=`left:${at}px;top:${y}px;width:${full}px;height:${h}px`;
       head.title=`${t.title} (${v.label}, ${span(t)}${planCount(t)&&', '+planCount(t)})`;head.setAttribute('aria-label',head.title);
       node.onpointerenter=e=>{if(e.pointerType==='mouse'){hovered=t.id;highlight()}};node.onpointerleave=()=>{if(hovered===t.id){hovered=null;highlight()}};
       marks.push({node,ids:[t.id]});box.append(node);continue;
@@ -187,7 +187,47 @@ function drawTimeline(vp,box,sides,all,dim=new Set()){
   highlight();
 }
 const goalTone=id=>{const i=state.goals.findIndex(g=>g.id===id);return i<0?5:i%5};
-function draw(){if(!state)return;const risky=issues().length>0;if(!risky)riskOnly=false;$('focusRisk').classList.toggle('hidden',!risky);$('focusRisk').setAttribute('aria-pressed',String(riskOnly));$('zoom').textContent=Math.round(scale/BASE_SCALE*100)+'%';if(currentView()!=='missions')return drawTimeline(viewport,world,$('sides'),state.tasks);const {tasks,dim}=missionTasks();drawTimeline($('mViewport'),$('mWorld'),$('mSides'),tasks,dim)}
+function draw(){if(!state)return;const moved=syncFocus();const risky=issues().length>0;if(!risky)riskOnly=false;$('focusRisk').classList.toggle('hidden',!risky);$('focusRisk').setAttribute('aria-pressed',String(riskOnly));$('zoom').textContent=Math.round(scale/BASE_SCALE*100)+'%';if(currentView()!=='missions')return drawTimeline(viewport,world,$('sides'),state.tasks);const {tasks,dim}=missionTasks();drawTimeline($('mViewport'),$('mWorld'),$('mSides'),tasks,dim);frameFocus(moved)}
+// 내 임무에서 작업 하나를 고르면 그 작업에 머문다. 작업이 화면에 꽉 차는 크기가 축소의 한계이고, 작업 밖으로는 스크롤되지 않는다.
+// 한계에서 더 스크롤하면 무겁게 끌리면서, 그 방향에 있는 이전·이후 작업이 끄는 만큼 선명해졌다가 놓으면 돌아온다.
+const FOCUS_PAD=34,PULL_MAX=170;
+let focus=null,pull=0,cropTop=0,pullTimer;
+const focusRoom=()=>stacked()?globalThis.innerHeight-(document.querySelector('header').offsetHeight||57)-($('mBar').offsetHeight||45)-64:$('mViewport').clientHeight||600;
+function syncFocus(){
+  const t=currentView()==='missions'&&detail?.kind==='tasks'?state.tasks.find(t=>t.id===detail.id):null;
+  if(!t){if(!focus)return false;scale=focus.back;focus=null;return true}
+  const changed=focus?.id!==t.id,fitted=changed||scale<=focus.min*1.001,min=Math.max(3,Math.min(320,(focusRoom()-FOCUS_PAD*2)/(day(t.end)-day(t.start)+1)));
+  focus={id:t.id,back:focus?focus.back:scale,min};if(fitted||scale<min)scale=min;return changed;
+}
+function focusRange(){const t=state.tasks.find(t=>t.id===focus.id),top=TOP+(day(t.start)-origin)*scale-FOCUS_PAD,bottom=TOP+(day(t.end)+1-origin)*scale+FOCUS_PAD,h=focusRoom();return bottom-top<=h+1?{top,bottom,lo:Math.max(0,(top+bottom-h)/2),hi:Math.max(0,(top+bottom-h)/2)}:{top,bottom,lo:Math.max(0,top),hi:bottom-h}}
+function holdFocus(){if(!focus||stacked())return;const vp=$('mViewport'),{lo,hi}=focusRange(),y=Math.max(lo,Math.min(hi,vp.scrollTop));if(Math.abs(y-vp.scrollTop)>1)vp.scrollTop=y}
+// 그린 뒤에 보이는 범위와 앞뒤 작업 안내를 맞춘다. 휴대폰은 화면 전체가 스크롤되므로 고른 작업만 남기고 잘라 보여 준다.
+function frameFocus(moved){
+  const vp=$('mViewport'),world=$('mWorld'),phone=stacked(),t=focus&&state.tasks.find(t=>t.id===focus.id);
+  if(moved){setPull(0);if(t)vp.scrollLeft=0}
+  const r=t&&focusRange();cropTop=t&&phone?r.top:0;vp.style.height=cropTop?r.bottom-r.top+'px':'';world.style.marginTop=cropTop?-cropTop+'px':'';
+  $('mZoomOut').disabled=!!t&&scale<=focus.min*1.001;$('mToday').disabled=!!t&&(today()<day(t.start)||today()>day(t.end));
+  for(const id of ['peekBefore','peekAfter'])$(id).classList.toggle('hidden',!t);
+  if(!t)return;
+  $('peekBefore').style.top=vp.offsetTop+'px';
+  const shown=missionTasks().tasks.filter(x=>x.id!==t.id),before=shown.filter(x=>x.id===t.predecessor||x.start<t.start).sort((a,b)=>(b.id===t.predecessor)-(a.id===t.predecessor)||b.end.localeCompare(a.end)),after=shown.filter(x=>!before.includes(x)).sort((a,b)=>(b.predecessor===t.id)-(a.predecessor===t.id)||a.start.localeCompare(b.start));
+  const fill=(id,name,list,linked,none)=>{const row=el('div','peek-row');for(const x of list.slice(0,3)){const v=look(x),b=el('button','peek-card '+v.cls);b.append(el('span','meta',linked(x)?name==='이전 작업'?'이 작업 바로 앞':'이 작업 다음':name),marked('b','',v.icon,x.title),el('span','meta',(x.owner||'담당 미정')+' · '+span(x)));b.onclick=()=>{openDetail('tasks',x.id);if(stacked())showFocus()};row.append(b)}if(!list.length)row.append(el('p','muted',none));$(id).replaceChildren(row)};
+  fill('peekBefore','이전 작업',before,x=>x.id===t.predecessor,'이보다 먼저 하는 작업이 없습니다.');fill('peekAfter','이후 작업',after,x=>x.predecessor===t.id,'이다음에 하는 작업이 없습니다.');
+  if(phone)scrollPeeks();else if(moved)vp.scrollTop=focusRange().lo;else holdFocus();
+}
+function peek(id,strength){const n=$(id),s=Math.max(0,Math.min(1,strength));n.style.opacity=s;n.style.filter=s<1?`blur(${((1-s)*3).toFixed(2)}px)`:'';n.classList.toggle('ready',s>.55)}
+function setPull(v,ease=false){pull=v;clearTimeout(pullTimer);$('mBoard').classList.toggle('easing',ease);$('mWorld').style.transform=v?`translateY(${-v}px)`:'';if(stacked()&&focus)return;peek('peekBefore',-v/PULL_MAX/.8);peek('peekAfter',v/PULL_MAX/.8)}
+function releasePull(wait=900){clearTimeout(pullTimer);if(pull)pullTimer=setTimeout(()=>setPull(0,true),wait)}
+// 작업 안에서는 그대로 스크롤하고, 한계를 넘는 만큼은 끌수록 무거워진다.
+function scrollFocus(d){
+  const vp=$('mViewport'),{lo,hi}=focusRange();
+  if(pull&&Math.sign(d)!==Math.sign(pull)){const rest=pull+d;if(Math.sign(rest)===Math.sign(pull)){setPull(rest);return releasePull()}d=rest;setPull(0)}
+  const want=vp.scrollTop+d,y=Math.max(lo,Math.min(hi,want)),over=want-y;vp.scrollTop=y;
+  if(Math.abs(over)>.5){setPull(Math.max(-PULL_MAX,Math.min(PULL_MAX,pull+over*.36*(1-Math.abs(pull)/PULL_MAX))));releasePull()}
+}
+// 휴대폰: 이전 작업은 타임라인 위에, 이후 작업은 아래에 있고 화면에 들어온 만큼 선명해진다.
+function scrollPeeks(){if(!focus||!stacked())return;const a=$('peekBefore').getBoundingClientRect(),b=$('peekAfter').getBoundingClientRect(),top=$('mBar').getBoundingClientRect().bottom;peek('peekBefore',(a.bottom-top)/a.height);peek('peekAfter',(globalThis.innerHeight-64-b.top)/b.height)}
+function showFocus(){if(focus)globalThis.scrollTo({top:globalThis.scrollY+$('mViewport').getBoundingClientRect().top-document.querySelector('header').offsetHeight-$('mBar').offsetHeight})}
 // 상세 정보: 넓은 화면에서는 왼쪽 정보 구역에, 휴대폰에서는 화면 전체에 열린다. 기록은 내용(note)에 날짜와 이름을 붙여 쌓는다.
 let detail=null;
 const patch=(kind,id,change)=>{const next=structuredClone(state),item=next[kind].find(x=>x.id===id);if(!item)throw new Error('이미 삭제된 항목입니다.');Object.assign(item,change);return save(next)};
@@ -195,8 +235,8 @@ async function change(kind,id,values,message){try{await patch(kind,id,values);to
 function withRecord(note,text){const who=me(),line='['+md(iso(today()))+(who?' '+who:'')+'] '+text.trim(),all=[note,line].filter(Boolean).join('\n');if(all.length>3000)throw new Error('기록은 항목마다 3,000자까지 쌓을 수 있습니다. 수정하기에서 오래된 내용을 줄여 주세요.');return all}
 // 이 작업 뒤에 이어진 작업을 끝까지 찾는다.
 function followers(id){const found=[],queue=[id];while(queue.length){const now=queue.shift();for(const t of state.tasks)if(t.predecessor===now&&!found.includes(t)){found.push(t);queue.push(t.id)}}return found}
-function openDetail(kind,id){if(!['dashboard','missions'].includes(currentView()))return openEditor(kind,id);detail={kind,id};hovered=null;hiddenGoals.delete(kind==='tasks'?state.tasks.find(t=>t.id===id)?.goal||'':id);const mission=currentView()==='missions'&&kind==='tasks',near=mission&&scale<BASE_SCALE;if(near)scale=BASE_SCALE;renderDetail();draw();if(near)focusTask(id);$('detail').scrollTop=0;const host=$(currentView()==='missions'?'missionInfo':'dashInfo');if(!stacked())host.scrollTop=0;$('detail').querySelector('button')?.focus({preventScroll:true});if(stacked()&&currentView()==='missions')globalThis.scrollTo?.(0,0)}
-function closeDetail(){if(!detail)return;detail=null;planDraft=null;renderDetail();draw()}
+function openDetail(kind,id){if(!['dashboard','missions'].includes(currentView()))return openEditor(kind,id);detail={kind,id};hovered=null;hiddenGoals.delete(kind==='tasks'?state.tasks.find(t=>t.id===id)?.goal||'':id);renderDetail();draw();$('detail').scrollTop=0;const host=$(currentView()==='missions'?'missionInfo':'dashInfo');if(!stacked())host.scrollTop=0;$('detail').querySelector('button')?.focus({preventScroll:true});if(stacked()&&currentView()==='missions')globalThis.scrollTo?.(0,0)}
+function closeDetail(){if(!detail)return;const at=focus?.id;detail=null;planDraft=null;renderDetail();draw();if(at)focusTask(at)}
 // 세부 계획 세우기. 쓰던 내용은 다른 팀원의 저장으로 화면을 다시 그려도 남긴다.
 let planDraft=null;
 const savePlan=(id,edit)=>{const t=state.tasks.find(t=>t.id===id);if(!t)throw new Error('이미 삭제된 항목입니다.');return patch('tasks',id,{steps:edit(structuredClone(t.steps||[]))})};
@@ -238,7 +278,7 @@ function renderDetail(){
   const jump=(k,x)=>{const b=el('button','link',x.title);b.onclick=()=>openDetail(k,x.id);return b},section=(name,...nodes)=>{const s=el('section');s.append(el('h2','',name),...nodes);return s};
   const parts=[back,head,facts];
   // 휴대폰의 내 임무는 위에 작업 정보, 아래에 이 작업만 또렷한 타임라인이 이어진다.
-  if(view==='missions'&&kind==='tasks'){const bar=el('div','between'),down=el('button','back only-phone','이 작업의 타임라인 ↓');down.onclick=()=>showDay(day(item.start),.3);bar.append(back,down);parts[0]=bar}
+  if(view==='missions'&&kind==='tasks'){const bar=el('div','between'),down=el('button','back only-phone','이 작업의 타임라인 ↓');down.onclick=showFocus;bar.append(back,down);parts[0]=bar}
   if(kind==='tasks'){
     const v=look(item),pred=state.tasks.find(t=>t.id===item.predecessor),next=state.tasks.filter(t=>t.predecessor===id),goal=state.goals.find(g=>g.id===item.goal);
     head.append(marked('span','badge '+v.cls,v.icon,v.label),el('h1','',item.title));
@@ -287,16 +327,20 @@ function listing(title,items,kind){$('listTitle').textContent=title;$('listItems
 // 넓은 화면은 타임라인 안에서, 휴대폰은 화면 전체가 스크롤된다.
 const activeTimeline=()=>currentView()==='missions'?$('mViewport'):viewport;
 const topOffset=vp=>vp.getBoundingClientRect().top-(document.querySelector('header').offsetHeight+50);
-function showDay(d,share=.35){const vp=activeTimeline(),y=TOP+(d-origin)*scale;if(stacked())globalThis.scrollTo({top:Math.max(0,globalThis.scrollY+topOffset(vp)+y-globalThis.innerHeight*share/2)});else vp.scrollTop=Math.max(0,y-vp.clientHeight*share)}
+function showDay(d,share=.35){const vp=activeTimeline(),y=TOP+(d-origin)*scale;if(stacked())globalThis.scrollTo({top:Math.max(0,globalThis.scrollY+topOffset(vp)+y-cropTop-globalThis.innerHeight*share/2)});else vp.scrollTop=Math.max(0,y-vp.clientHeight*share)}
 function focusTask(id){const t=state.tasks.find(t=>t.id===id);if(t&&!stacked())showDay(day(t.start),.15)}
-function zoom(factor,anchor){const vp=activeTimeline(),phone=stacked(),at=phone?globalThis.innerHeight*.3-topOffset(vp):vp.scrollTop+(anchor??=vp.clientHeight*.35),dateAt=origin+(at-TOP)/scale;scale=Math.max(3,Math.min(220,scale*factor));draw();const y=TOP+(dateAt-origin)*scale;if(phone){if(at>0)globalThis.scrollBy(0,y-at)}else vp.scrollTop=y-anchor}
+function zoom(factor,anchor){const vp=activeTimeline(),phone=stacked(),crop=cropTop,at=phone?globalThis.innerHeight*.3-topOffset(vp)+crop:vp.scrollTop+(anchor??=vp.clientHeight*.35),dateAt=origin+(at-TOP)/scale;scale=Math.max(focus?focus.min:3,Math.min(focus?Math.max(220,focus.min*2):220,scale*factor));setPull(0);draw();const y=TOP+(dateAt-origin)*scale;if(phone){if(at>crop)globalThis.scrollBy(0,y-cropTop-at+crop)}else{vp.scrollTop=y-anchor;holdFocus()}}
 $('legend').replaceChildren(...[['st-done','done','완료'],['st-late','late','기한 지남'],['st-doing','doing','진행 중'],['st-todo','todo','예정'],['st-block','block','차단']].map(([cls,kind,text])=>marked('span','badge '+cls,kind,text)),...$('legend').children);
 $('focusRisk').onclick=()=>{riskOnly=!riskOnly;draw()};$('panLeft').onclick=()=>viewport.scrollBy({left:-180,behavior:'smooth'});$('panRight').onclick=()=>viewport.scrollBy({left:180,behavior:'smooth'});
 $('zoomIn').onclick=$('mZoomIn').onclick=()=>zoom(1.4);$('zoomOut').onclick=$('mZoomOut').onclick=()=>zoom(1/1.4);$('today').onclick=$('mToday').onclick=()=>state&&showDay(today());
 $('fit').onclick=()=>{if(!state)return;const h=stacked()?globalThis.innerHeight-220:viewport.clientHeight;scale=Math.max(3,Math.min(150,(h-TOP*2)/(endDay-origin)));draw();showDay(origin,0)};
-for(const vp of [viewport,$('mViewport')]){let drag=null;vp.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoom(e.deltaY<0?1.12:1/1.12,e.clientY-vp.getBoundingClientRect().top)}},{passive:false});
-vp.addEventListener('pointerdown',e=>{if(e.button!==0||e.pointerType!=='mouse'||e.target.closest('button'))return;drag={x:e.clientX,y:e.clientY,left:vp.scrollLeft,top:vp.scrollTop};vp.setPointerCapture(e.pointerId);vp.classList.add('dragging')});vp.addEventListener('pointermove',e=>{if(drag){vp.scrollLeft=drag.left+drag.x-e.clientX;vp.scrollTop=drag.top+drag.y-e.clientY}});for(const event of ['pointerup','pointercancel'])vp.addEventListener(event,()=>{drag=null;vp.classList.remove('dragging')})}
-if(typeof globalThis.addEventListener==='function'){let width=globalThis.innerWidth;globalThis.addEventListener('resize',()=>{measureHead();if(width!==globalThis.innerWidth){width=globalThis.innerWidth;draw()}});globalThis.addEventListener('keydown',e=>{if(e.key==='Escape'&&detail&&!document.querySelector('dialog[open]'))closeDetail()})}
+for(const vp of [viewport,$('mViewport')]){let drag=null;vp.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoom(e.deltaY<0?1.12:1/1.12,e.clientY-vp.getBoundingClientRect().top)}else if(focus&&vp===$('mViewport')&&!stacked()&&!e.shiftKey){e.preventDefault();vp.scrollLeft+=e.deltaX;scrollFocus(e.deltaY*(e.deltaMode===1?16:1))}},{passive:false});
+vp.addEventListener('pointerdown',e=>{if(e.button!==0||e.pointerType!=='mouse'||e.target.closest('button'))return;drag={x:e.clientX,y:e.clientY,left:vp.scrollLeft,top:vp.scrollTop};vp.setPointerCapture(e.pointerId);vp.classList.add('dragging')});vp.addEventListener('pointermove',e=>{if(drag){vp.scrollLeft=drag.left+drag.x-e.clientX;if(focus&&vp===$('mViewport')&&!stacked()){scrollFocus((drag.last??drag.y)-e.clientY);drag.last=e.clientY}else vp.scrollTop=drag.top+drag.y-e.clientY}});for(const event of ['pointerup','pointercancel'])vp.addEventListener(event,()=>{drag=null;vp.classList.remove('dragging')})}
+// 글쇠나 스크롤 막대로 움직여도 고른 작업을 벗어나지 않는다. 손가락으로 끄는 태블릿은 직접 받아 처리한다.
+$('mViewport').addEventListener('scroll',holdFocus);
+{let y=null;const vp=$('mViewport');vp.addEventListener('touchstart',e=>{y=e.touches.length===1?e.touches[0].clientY:null},{passive:true});vp.addEventListener('touchmove',e=>{if(y===null||!focus||stacked())return;e.preventDefault();scrollFocus(y-e.touches[0].clientY);y=e.touches[0].clientY},{passive:false});vp.addEventListener('touchend',()=>{y=null;releasePull()})}
+for(const id of ['peekBefore','peekAfter']){$(id).onpointerenter=()=>clearTimeout(pullTimer);$(id).onpointerleave=()=>releasePull(300)}
+if(typeof globalThis.addEventListener==='function'){globalThis.addEventListener('scroll',scrollPeeks,{passive:true});let width=globalThis.innerWidth;globalThis.addEventListener('resize',()=>{measureHead();if(width!==globalThis.innerWidth||focus&&!stacked()){width=globalThis.innerWidth;draw()}});globalThis.addEventListener('keydown',e=>{if(e.key==='Escape'&&detail&&!document.querySelector('dialog[open]'))closeDetail()})}
 function measureHead(){document.documentElement?.style.setProperty('--head',document.querySelector('header').offsetHeight+'px')}
 $('editProject').onclick=()=>openEditor('project');$('addGoal').onclick=()=>openEditor('goals');$('addTask').onclick=()=>openEditor('tasks');$('addDecision').onclick=()=>openEditor('decisions');$('cancel').onclick=()=>$('editor').close();$('closeList').onclick=()=>$('listing').close();$('openDecisions').onclick=$('homeDecisions').onclick=()=>listing('결정 요청',[...state.decisions].sort((a,b)=>a.done-b.done||a.due.localeCompare(b.due)),'decisions');$('showIssues').onclick=$('homeIssues').onclick=()=>listing('늦음·차단 작업',issues(),'tasks');$('reload').onclick=load;
 $('export').onclick=()=>{if(!state){toast('먼저 대시보드를 불러와주세요.');return}if(!localMode&&!cloudMode){location.href=new URL('projects/'+encodeURIComponent(projectId)+'/export',api).href;return}const url=URL.createObjectURL(new Blob([JSON.stringify(state,null,2)],{type:'application/json'})),link=el('a');link.href=url;link.download='project-backup.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)};$('import').onclick=()=>$('file').click();$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{if(f.size>2_000_000)throw new Error('2MB 이하의 백업 파일을 선택하세요.');const next=JSON.parse(await f.text());if(!confirm('현재 내용을 백업 파일의 내용으로 교체할까요? 필요하면 먼저 백업 저장을 누르세요.'))return;await save(next);toast('백업을 불러왔습니다.')}catch(err){toast(err.message)}finally{e.target.value=''}};
