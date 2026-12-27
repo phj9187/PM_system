@@ -310,6 +310,8 @@ test('팀별 보기에서도 작업의 목표가 꼬리표로 보이고, 꼬리�
   assert.deepEqual(tags(),{가:'촬영팀',나:'편집팀',다:'편집팀',라:undefined});
   app.nodes.get('byTeam').onclick();
   assert.deepEqual(tags(),{가:'목표 g1',나:'목표 g1',다:'목표 g2',라:undefined});
+  assert.equal(app.run(`JSON.stringify(teamShare(state.goals[0]))`),JSON.stringify([{name:'촬영팀',done:0,all:1},{name:'편집팀',done:0,all:1}]));
+  assert.deepEqual([...app.run(`lastTasks({id:'g'},[{id:'a',goal:'g'},{id:'b',goal:'g',predecessor:'a'},{id:'c',goal:'g'},{id:'d',goal:'h',predecessor:'c'}]).map(t=>t.id)`)],['b','c']);
   pills()[0].onclick();assert.deepEqual(off(),['다','라']);
   pills()[0].onclick();assert.deepEqual(off(),[]);
   pills()[1].onclick();app.nodes.get('byGoal').onclick();assert.deepEqual(off(),[]);

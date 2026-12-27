@@ -45,7 +45,7 @@ async function save(next){if(busy)throw new Error('저장 중입니다. 잠시 �
 // 다른 팀원이 저장한 내용을 화면에 반영한다. 편집 중인 항목이 바뀌었으면 덮어쓰기 전에 알린다.
 function applyRemote(next){const pick=s=>editing&&(editing.kind==='project'?s.project:s[editing.kind].find(x=>x.id===editing.id)),before=JSON.stringify(pick(state)),after=JSON.stringify(pick(next));state=next;render();if(!$('editor').open||!editing||(!editing.id&&editing.kind!=='project')||before===after)return '';return $('error').textContent=after?'다른 팀원이 방금 이 항목을 바꿨습니다. 저장하면 그 내용을 덮어씁니다. 바뀐 내용을 보려면 취소 후 다시 여세요.':'다른 팀원이 방금 이 항목을 삭제했습니다. 저장하면 다시 추가됩니다.'}
 function issues(){return state.tasks.filter(t=>t.status==='차단'||(t.status!=='완료'&&day(t.end)<today()))}
-function render(){const p=state.project;$('projectTitle').textContent=p.title;$('purpose').textContent=p.purpose;$('success').textContent='성공 조건 · '+(p.success||'미작성');$('period').textContent=p.start+' ~ '+p.end+' · 작업 '+state.tasks.length+'개 중 '+state.tasks.filter(t=>t.status==='완료').length+'개 완료';$('goals').replaceChildren();for(const g of state.goals){const mine=state.tasks.filter(t=>t.goal===g.id),done=mine.filter(t=>t.status==='완료').length,b=marked('button','goal g'+goalTone(g.id),g.done?'done':'goal',g.title),line=el('span','between muted'),bar=el('span','bar'),fill=el('i');fill.style.width=(g.done?100:mine.length?done/mine.length*100:0)+'%';bar.style.display='block';bar.append(fill);line.append(el('span','',md(g.due)+' 마감'),el('span','',mine.length+'개 중 '+done+'개 완료'));b.append(bar,line);b.onclick=()=>openDetail('goals',g.id);$('goals').append(b)}if(!state.goals.length)$('goals').append(el('span','muted','목표를 추가해 작업과 연결하세요.'));
+function render(){const p=state.project;$('projectTitle').textContent=p.title;$('purpose').textContent=p.purpose;$('success').textContent='성공 조건 · '+(p.success||'미작성');$('period').textContent=p.start+' ~ '+p.end+' · 작업 '+state.tasks.length+'개 중 '+state.tasks.filter(t=>t.status==='완료').length+'개 완료';$('goals').replaceChildren();for(const g of state.goals){const mine=state.tasks.filter(t=>t.goal===g.id),done=mine.filter(t=>t.status==='완료').length,b=marked('button','goal g'+goalTone(g.id),g.done?'done':'goal',g.title),line=el('span','between muted'),bar=el('span','bar'),fill=el('i');fill.style.width=(g.done?100:mine.length?done/mine.length*100:0)+'%';bar.style.display='block';bar.append(fill);line.append(el('span','',md(g.due)+' 마감'),el('span','',mine.length+'개 중 '+done+'개 완료'));b.append(bar,line);if(teamsOf().length&&mine.length){const row=el('span','shares');row.append(...teamShare(g).map(s=>marked('span','share k'+teamTone(s.name),s.done===s.all?'done':'team',(s.name||'팀 미정')+' '+s.done+'/'+s.all)));b.append(row)}b.onclick=()=>openDetail('goals',g.id);$('goals').append(b)}if(!state.goals.length)$('goals').append(el('span','muted','목표를 추가해 작업과 연결하세요.'));
 const pending=state.decisions.filter(d=>!d.done);for(const [button,count,n,cls] of [['showIssues','issueCount',issues().length,'has-late'],['homeIssues','homeIssueCount',issues().length,'has-late'],['openDecisions','decisionCount',pending.length,'has-dec'],['homeDecisions','homeDecisionCount',pending.length,'has-dec']]){$(count).textContent=n;$(button).classList.toggle(cls,n>0)}renderInfo();renderDetail();renderMissions();draw();renderHome();renderGroups();$('crumb').textContent=p.title}
 // 세로 타임라인: 날짜는 위에서 아래로 흐르고, 카드의 윗변이 시작일, 아랫변이 종료일이다.
 // 목표마다 중심 줄기의 왼쪽과 오른쪽을 번갈아 쓰고, 날짜가 겹치는 작업은 바깥 줄로 보낸다.
@@ -90,6 +90,16 @@ let hovered=null,riskOnly=false,hiddenGoals=new Set(),hiddenTeams=new Set(),grou
 const tagKey=t=>groupBy==='team'?t.goal||'':teamOf(t);
 const tagLook=id=>groupBy==='team'?{kind:'goal',cls:'g'+goalTone(id),name:state.goals.find(g=>g.id===id)?.title}:{kind:'team',cls:'k'+teamTone(id),name:id};
 function tagOf(t){const id=tagKey(t);if(!id)return null;const {kind,cls,name}=tagLook(id);return marked('span','tag '+cls,kind,name)}
+// 목표는 여러 팀이 함께 만드는 산출물이다. 그 목표에서 뒤가 이어지지 않는 마지막 작업들이 산출물로 모인다.
+const lastTasks=(goal,tasks)=>{const mine=tasks.filter(t=>t.goal===goal.id);return mine.filter(t=>!mine.some(x=>x.predecessor===t.id))};
+function teamShare(goal){ // 이 목표에 참여하는 팀마다 완료 수와 작업 수
+  const share=new Map();for(const t of state.tasks)if(t.goal===goal.id){const k=teamOf(t),n=share.get(k)||{done:0,all:0};n.all++;if(t.status==='완료')n.done++;share.set(k,n)}
+  return [...share].map(([name,n])=>({name,...n}));
+}
+function joinLine(svg,goal,t,from,axis,y){
+  const {x,b}=from,d=y>b?`M${x} ${b}C${x} ${y} ${x} ${y} ${axis} ${y}`:`M${x} ${b}C${x} ${b+26} ${axis} ${b+26} ${axis} ${y}`,n=svgEl('path',{class:'join g'+goalTone(goal.id),d,fill:'none',stroke:'currentColor','stroke-width':2.5,'stroke-linecap':'round'});
+  marks.push({node:n,ids:[t.id]});svg.append(n);
+}
 function tagPills(tasks){
   const ids=(groupBy==='team'?state.goals.map(g=>g.id):teamsOf().map(t=>t.name)).filter(id=>tasks.some(t=>tagKey(t)===id));if(!ids.length)return null;
   const box=el('span','side tags',groupBy==='team'?'목표':'팀');
@@ -171,6 +181,7 @@ function drawTimeline(vp,box,sides,all){
   svg.append(defs);
   for(const s of spots.values()){const y=(s.y+s.b)/2;const n=svgEl('line',{x1:axis,y1:y,x2:s.side?s.x:s.x+s.w,y2:y,stroke:s.side?'#bae6fd':'#c7d2fe','stroke-width':1.5,'stroke-dasharray':'3 3'});marks.push({node:n,ids:[s.t.id]});svg.append(n)}
   for(const s of spots.values()){const from=spots.get(s.t.predecessor);if(!from)continue;const bad=from.t.status==='차단'||isLate(from.t);const n=svgEl('path',{class:'edge',d:linkPath(from,s),fill:'none',stroke:bad?'#e11d48':'#6366f1','marker-end':`url(#${box.id}${bad?'bad':'ok'})`});marks.push({node:n,ids:[from.t.id,s.t.id]});svg.append(n)}
+  if(byTeam)for(const g of state.goals)for(const t of lastTasks(g,tasks)){const s=spots.get(t.id);joinLine(svg,g,t,{x:s.x+s.w/2,b:s.b},axis,yOf(day(g.due))+scale/2)}
   box.append(svg);
   for(const {t,x,y,b,w} of spots.values()){
     const v=look(t),h=b-y,own=!main;
@@ -386,7 +397,7 @@ function showView(v){if(v!==currentShown)$('projectDialog').close();currentShown
 let placed='';
 function go(v,pid=projectId){detail=null;location.hash=v==='projects'?'projects':encodeURIComponent(pid)+'/'+v;return route()}
 async function route(){if(cloudMode&&!cloud.signedIn){projectId=null;state=undefined;return showView('login')}const {pid,view,invite}=parseHash();if(invite)return acceptInvite(invite);if(!pid){projectId=null;state=undefined;clearTimeout(inboxTimer);showView('projects');return refreshProjects()}
-if(pid!==projectId||!state){projectId=pid;state=undefined;detail=null;placed='';chosenMember=null;hovered=null;riskOnly=false;hiddenGoals=new Set();hiddenTeams=new Set();spot=null;inbox=null;seenProposed=null;team=null;renderTeam();renderInbox();try{state=await request(statePath());render();loadInbox();loadTeam()}catch(e){toast(e.message);location.hash='projects';projectId=null;showView('projects');return refreshProjects()}}showView(view);if(stacked()&&typeof globalThis.scrollTo==='function')globalThis.scrollTo(0,0)}
+if(pid!==projectId||!state){projectId=pid;state=undefined;detail=null;placed='';chosenMember=null;hovered=null;riskOnly=false;hiddenGoals=new Set();hiddenTeams=new Set();spot=null;inbox=null;seenProposed=null;team=null;renderTeam();renderInbox();try{state=await request(statePath());groupBy=teamsOf().length?'team':'goal';render();loadInbox();loadTeam()}catch(e){toast(e.message);location.hash='projects';projectId=null;showView('projects');return refreshProjects()}}showView(view);if(stacked()&&typeof globalThis.scrollTo==='function')globalThis.scrollTo(0,0)}
 for(const t of document.querySelectorAll('.tab'))t.onclick=()=>go(t.dataset.view);
 $('brand').onclick=()=>go('projects');$('goDashboard').onclick=()=>go('dashboard');$('goMissions').onclick=()=>go('missions');
 if(typeof globalThis.addEventListener==='function')globalThis.addEventListener('hashchange',()=>route());
