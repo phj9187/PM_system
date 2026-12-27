@@ -57,6 +57,15 @@ def validate(state):
     for k in ('title', 'purpose', 'success'):
         text(p, k, k == 'title')
     dates(p)
+    teams = p.get('teams', [])
+    if not isinstance(teams, list) or len(teams) > 50:
+        raise ValueError('팀은 50개까지 만들 수 있습니다.')
+    for team in teams:
+        if not isinstance(team, dict) or not isinstance(team.get('members'), list) or len(team['members']) > 200:
+            raise ValueError('팀의 형식이 올바르지 않습니다.')
+        text(team, 'name', True, 50)
+        for name in team['members']:
+            text({'name': name}, 'name', True, 100)
     ids = set()
     for group in ('goals', 'tasks', 'decisions'):
         if not isinstance(state.get(group), list) or len(state[group]) > 500:
@@ -111,6 +120,8 @@ def validate(state):
             raise ValueError('연결된 목표가 없습니다.')
     # 반환할 필드만 유지해서 가져온 파일의 불필요한 데이터는 저장하지 않는다.
     result = {'version': 1, 'project': {k: p[k] for k in ('title','purpose','success','start','end')}}
+    if teams:
+        result['project']['teams'] = [{'name': t['name'], 'members': list(t['members'])} for t in teams]
     fields = {'goals': ('id','title','due','note','done'),
               'decisions': ('id','title','due','note','done'),
               'tasks': ('id','title','start','end','owner','status','note','predecessor','goal')}

@@ -30,6 +30,12 @@ class DashboardTests(unittest.TestCase):
            'status':'완료','note':'','predecessor':'','goal':''}
         b=dict(a,id='b',title='후속',start='2026-11-04',end='2026-11-06',predecessor='a')
         s['tasks']=[a,b]; validate(s)
+        self.assertNotIn('teams', validate(s)['project'])
+        s['project']['teams']=[{'name':'촬영팀','members':['민수'],'extra':1}]
+        self.assertEqual(validate(s)['project']['teams'], [{'name':'촬영팀','members':['민수']}])
+        s['project']['teams'][0]['members']=[3]
+        with self.assertRaises(ValueError):validate(s)
+        del s['project']['teams']
         self.assertNotIn('steps', validate(s)['tasks'][0])
         a['steps']=[{'id':'s1','title':'초안','start':a['start'],'end':a['end'],'done':True,'extra':1}]
         self.assertEqual(validate(s)['tasks'][0]['steps'], [{k:v for k,v in a['steps'][0].items() if k!='extra'}])

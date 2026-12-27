@@ -279,3 +279,22 @@ test('내 임무 타임라인에는 고른 담당자의 작업만 나오고, 이
   app.run(`openDetail('tasks','다')`);assert.equal(ids('tasks'),'["나","다"]');
   app.run('closeDetail()');assert.equal(ids('tasks'),'["나"]');
 });
+
+test('팀을 나누면 대시보드를 팀별로 볼 수 있고, 팀마다 줄이 섞이지 않으며, 프로젝트를 편집해도 팀이 남는다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{const next=structuredClone(state),t=(id,owner,start,end,predecessor='')=>({id,title:id,start:iso(today()+start),end:iso(today()+end),owner,status:'예정',goal:'',predecessor,note:''});
+    next.tasks=[t('촬영','민수',0,3),t('편집','도윤',4,6,'촬영'),t('대본','지은',0,3),t('자막','지은',2,5),t('미정','',0,1)];
+    let teams=[];for(const [who,name] of [['민수','촬영팀'],['도윤','편집팀'],['지은','기획팀'],['지은','대본팀'],['도윤','편집팀']])teams=joinTeam(teams,who,name);
+    next.project.teams=teams;await save(next)})()`);
+  assert.equal(app.run('JSON.stringify(state.project.teams)'),JSON.stringify([{name:'촬영팀',members:['민수']},{name:'편집팀',members:['도윤']},{name:'대본팀',members:['지은']}]));
+  await app.run(`go('dashboard')`);app.nodes.get('byTeam').onclick();
+  const of=cls=>app.nodes.get('world').children.filter(n=>n.className?.startsWith(cls));
+  assert.deepEqual(of('band-name').map(n=>n.children[0].textContent),['촬영팀','편집팀','대본팀','팀 미정']);
+  const box=n=>/left:([\d.-]+)px.*?width:([\d.]+)px/.exec(n.style.cssText).slice(1).map(Number),bands=of('band g').map(box).sort((a,b)=>a[0]-b[0]);
+  for(let i=1;i<bands.length;i++)assert.ok(bands[i-1][0]+bands[i-1][1]<=bands[i][0]);
+  for(const card of of('task ').map(box))assert.equal(bands.filter(b=>card[0]>=b[0]&&card[0]+card[1]<=b[0]+b[1]).length,1);
+  const pill=app.nodes.get('sides').children.find(n=>n.textContent==='대본팀');pill.onclick();
+  assert.equal(of('task ').length,3);
+  app.nodes.get('byGoal').onclick();assert.equal(of('task ').length,5);assert.equal(of('band').length,0);
+  await assert.rejects(app.run(`(async()=>{const next=structuredClone(state);next.project.teams=[{name:'',members:[]}];await save(next)})()`));
+});
