@@ -290,11 +290,27 @@ test('팀을 나누면 대시보드를 팀별로 볼 수 있고, 팀마다 줄�
   await app.run(`go('dashboard')`);app.nodes.get('byTeam').onclick();
   const of=cls=>app.nodes.get('world').children.filter(n=>n.className?.startsWith(cls));
   assert.deepEqual(of('band-name').map(n=>n.children[0].textContent),['촬영팀','편집팀','대본팀','팀 미정']);
-  const box=n=>/left:([\d.-]+)px.*?width:([\d.]+)px/.exec(n.style.cssText).slice(1).map(Number),bands=of('band g').map(box).sort((a,b)=>a[0]-b[0]);
+  const box=n=>/left:([\d.-]+)px.*?width:([\d.]+)px/.exec(n.style.cssText).slice(1).map(Number),bands=of('band ').map(box).sort((a,b)=>a[0]-b[0]);
   for(let i=1;i<bands.length;i++)assert.ok(bands[i-1][0]+bands[i-1][1]<=bands[i][0]);
   for(const card of of('task ').map(box))assert.equal(bands.filter(b=>card[0]>=b[0]&&card[0]+card[1]<=b[0]+b[1]).length,1);
   const pill=app.nodes.get('sides').children.find(n=>n.textContent==='대본팀');pill.onclick();
   assert.equal(of('task ').length,3);
   app.nodes.get('byGoal').onclick();assert.equal(of('task ').length,5);assert.equal(of('band').length,0);
   await assert.rejects(app.run(`(async()=>{const next=structuredClone(state);next.project.teams=[{name:'',members:[]}];await save(next)})()`));
+});
+
+test('팀별 보기에서도 작업의 목표가 꼬리표로 보이고, 꼬리표를 누르면 그 목표의 일만 강조된다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{const next=structuredClone(state),t=(id,owner,goal)=>({id,title:id,start:iso(today()),end:iso(today()+4),owner,status:'예정',goal,predecessor:'',note:''});
+    next.goals=['g1','g2'].map(id=>({id,title:'목표 '+id,due:iso(today()+9),done:false,note:''}));next.project.teams=[{name:'촬영팀',members:['민수']},{name:'편집팀',members:['도윤']}];
+    next.tasks=[t('가','민수','g1'),t('나','도윤','g1'),t('다','도윤','g2'),t('라','','')];await save(next)})()`);
+  await app.run(`go('dashboard')`);
+  const cards=()=>app.nodes.get('world').children.filter(n=>n.className?.startsWith('task ')),tags=()=>Object.fromEntries(cards().map(n=>[n.title[0],n.children.find(c=>c.className?.startsWith('tag '))?.children[1].textContent]));
+  const pills=()=>app.nodes.get('sides').children.find(n=>n.className==='side tags').children,off=()=>cards().filter(n=>n.on.has('off')).map(n=>n.title[0]).sort();
+  assert.deepEqual(tags(),{가:'촬영팀',나:'편집팀',다:'편집팀',라:undefined});
+  app.nodes.get('byTeam').onclick();
+  assert.deepEqual(tags(),{가:'목표 g1',나:'목표 g1',다:'목표 g2',라:undefined});
+  pills()[0].onclick();assert.deepEqual(off(),['다','라']);
+  pills()[0].onclick();assert.deepEqual(off(),[]);
+  pills()[1].onclick();app.nodes.get('byGoal').onclick();assert.deepEqual(off(),[]);
 });

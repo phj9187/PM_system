@@ -57,7 +57,7 @@ const isLate=t=>t.status!=='완료'&&day(t.end)<today();
 function look(t){if(t.status==='차단')return {cls:'st-block',icon:'block',label:'차단'};if(isLate(t))return {cls:'st-late',icon:'late',label:'기한 지남'};return {'완료':{cls:'st-done',icon:'done',label:'완료'},'진행 중':{cls:'st-doing',icon:'doing',label:'진행 중'},'예정':{cls:'st-todo',icon:'todo',label:'예정'}}[t.status]}
 function svgEl(tag,attrs){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n}
 // 기기마다 모양이 다른 기호 글자 대신 같은 선 아이콘을 쓴다. 뜻은 옆의 글자나 title이 전하므로 읽어 주지 않는다.
-const ICONS={done:'M3 8.5l3.2 3.2L13 4.5',late:'M8 2.5L14 13.5H2zM8 6.5v3.2M8 11.6v.2',doing:'M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',todo:'M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',block:'M4 4h8v8H4z',dec:'M5.5 5.8a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.2.9-1.2 1.9M8 12.6v.2',goal:'M4 14V2.5h8.5l-2 3 2 3H4'};
+const ICONS={done:'M3 8.5l3.2 3.2L13 4.5',late:'M8 2.5L14 13.5H2zM8 6.5v3.2M8 11.6v.2',doing:'M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',todo:'M8 3.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9z',block:'M4 4h8v8H4z',dec:'M5.5 5.8a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.2.9-1.2 1.9M8 12.6v.2',goal:'M4 14V2.5h8.5l-2 3 2 3H4',team:'M8 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3 13.5c0-2.6 2.2-4.2 5-4.2s5 1.6 5 4.2'};
 function icon(kind){const fill=kind==='doing'||kind==='block'?'currentColor':'none',s=svgEl('svg',{class:'ico',viewBox:'0 0 16 16',fill,stroke:'currentColor','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'});s.append(svgEl('path',{d:ICONS[kind]}));return s}
 function marked(tag,cls,kind,text){const n=el(tag,cls);n.append(icon(kind),el('span','',text));return n}
 // 화면 폭과 무관하게 작업의 쪽(왼쪽 0·오른쪽 1), 줄, 세로 위치를 정한다.
@@ -85,7 +85,17 @@ function arrange(tasks,goals,yOf,keyOf=t=>t.goal||'',apart=false){
 }
 // 앞뒤로 끝까지 이어진 작업 묶음
 function chainOf(id){const ids=new Set([id,...followers(id).map(t=>t.id)]);let t=state.tasks.find(t=>t.id===id);while(t?.predecessor){ids.add(t.predecessor);t=state.tasks.find(x=>x.id===t.predecessor)}return ids}
-let hovered=null,riskOnly=false,hiddenGoals=new Set(),hiddenTeams=new Set(),groupBy='goal',marks=[];
+let hovered=null,riskOnly=false,hiddenGoals=new Set(),hiddenTeams=new Set(),groupBy='goal',spot=null,marks=[];
+// 자리는 목표나 팀 하나로 나누고, 나머지 하나는 작업에 꼬리표로 달아 둘을 한 화면에서 함께 본다. spot은 강조할 꼬리표다.
+const tagKey=t=>groupBy==='team'?t.goal||'':teamOf(t);
+const tagLook=id=>groupBy==='team'?{kind:'goal',cls:'g'+goalTone(id),name:state.goals.find(g=>g.id===id)?.title}:{kind:'team',cls:'k'+teamTone(id),name:id};
+function tagOf(t){const id=tagKey(t);if(!id)return null;const {kind,cls,name}=tagLook(id);return marked('span','tag '+cls,kind,name)}
+function tagPills(tasks){
+  const ids=(groupBy==='team'?state.goals.map(g=>g.id):teamsOf().map(t=>t.name)).filter(id=>tasks.some(t=>tagKey(t)===id));if(!ids.length)return null;
+  const box=el('span','side tags',groupBy==='team'?'목표':'팀');
+  for(const id of ids){const {kind,cls,name}=tagLook(id),b=marked('button','tag-pill '+cls,kind,name);b.setAttribute('aria-pressed',String(spot===id));b.title=spot===id?'모두 보기':'누르면 이 일만 진하게 보입니다';b.onclick=()=>{spot=spot===id?null:id;riskOnly=false;draw()};box.append(b)}
+  return box;
+}
 // 팀은 사람 이름으로 묶는다: project.teams=[{name,members:[이름]}]. 어느 팀에도 없으면 ''(팀 미정)이다.
 const teamsOf=()=>state.project.teams||[];
 const teamOf=t=>{const who=(t.owner||'').trim();return teamsOf().find(x=>who&&x.members.includes(who))?.name||''};
@@ -95,7 +105,7 @@ function highlight(){
   // 내 임무에서 작업을 고르면 그 작업의 세부 계획에만 눈이 가도록 나머지를 모두 아주 옅게 한다.
   const only=currentView()==='missions'&&detail?.kind==='tasks'?detail.id:null;$('mWorld').classList.toggle('focus',!!only);
   if(only){for(const {node,ids} of marks){node.classList.remove('off','on');node.classList.toggle('picked',ids.length===1&&ids[0]===only)}return}
-  const at=hovered||(detail?.kind==='tasks'?detail.id:null),chain=at&&marks.some(m=>m.ids.includes(at))?chainOf(at):riskOnly?new Set(issues().flatMap(t=>[...chainOf(t.id)])):null;
+  const at=hovered||(detail?.kind==='tasks'?detail.id:null),chain=at&&marks.some(m=>m.ids.includes(at))?chainOf(at):spot!==null&&currentView()==='dashboard'?new Set(state.tasks.filter(t=>tagKey(t)===spot).map(t=>t.id)):riskOnly?new Set(issues().flatMap(t=>[...chainOf(t.id)])):null;
   for(const {node,ids} of marks){const on=!!chain&&ids.every(id=>chain.has(id));node.classList.toggle('off',!!chain&&!on);node.classList.toggle('on',on&&ids[0]!==at)}
 }
 // 세부 계획(steps): 담당자가 작업 하나를 나눠 세운 일정. '내 임무'의 작업 칸 안에 같은 날짜 간격으로 그린다.
@@ -133,7 +143,7 @@ function linkPath(a,b){ // 앞 작업 a에서 다음 작업 b로 가는 화살�
 function drawTimeline(vp,box,sides,all){
   if(!state||!vp.clientWidth)return;
   const main=vp===viewport,byTeam=main&&groupBy==='team',hiddenSet=byTeam?hiddenTeams:hiddenGoals,keyOf=byTeam?teamOf:t=>t.goal||'',kinds=byTeam?teamsOf().map(t=>({id:t.name})):state.goals,shown=id=>!main||!hiddenSet.has(id||''),tasks=all.filter(t=>shown(keyOf(t)));marks=[];
-  const tone=id=>byTeam?teamTone(id):goalTone(id);
+  const tone=id=>byTeam?'k'+teamTone(id):'g'+goalTone(id);
   const p=state.project,dates=[day(p.start),day(p.end),...tasks.flatMap(t=>[day(t.start),day(t.end)])],lo=Math.min(...dates),hi=Math.max(...dates);
   const pins=[...state.goals.map((g,i)=>({kind:'goals',id:g.id,at:day(g.due),icon:g.done?'done':'goal',title:g.title+' '+md(g.due),cls:g.done?'done':'p'+i%5})).filter(g=>byTeam||shown(g.id)),...state.decisions.filter(d=>!d.done).map(d=>({kind:'decisions',id:d.id,at:day(d.due),icon:'dec',title:d.title+' '+md(d.due),cls:'dec'})),{kind:'project',at:day(p.end),title:'프로젝트 종료 '+md(p.end),cls:'end'}].filter(n=>n.at>=lo-1&&n.at<=hi+31);
   origin=lo-1;endDay=Math.max(hi,...pins.map(n=>n.at))+2;
@@ -154,7 +164,7 @@ function drawTimeline(vp,box,sides,all){
   }
   if(showToday){const n=el('div','today');n.style.top=ny+'px';const label=el('div','today-label',narrow?'오늘':'오늘 '+md(iso(today())));label.style.top=ny+'px';ruler.append(label);box.append(n)}
   // 팀별 보기에서는 팀마다 세로 띠를 깔고, 스크롤해도 보이도록 팀 이름을 위에 붙여 둔다.
-  for(const g of bands){const w=(g.to-g.from+1)*(card+gap)-gap,x=g.side?axis+stem+g.from*(card+gap):axis-stem-w-g.from*(card+gap),n=el('div','band g'+tone(g.id)),pad=Math.min(6,gap/2-1);n.style.cssText=`left:${x-pad}px;width:${w+pad*2}px`;box.append(n);const top=el('div','band-name g'+tone(g.id));top.style.cssText=n.style.cssText;top.append(el('b','',g.id||'팀 미정'));box.append(top)}
+  for(const g of bands){const w=(g.to-g.from+1)*(card+gap)-gap,x=g.side?axis+stem+g.from*(card+gap):axis-stem-w-g.from*(card+gap),n=el('div','band '+tone(g.id)),pad=Math.min(6,gap/2-1);n.style.cssText=`left:${x-pad}px;width:${w+pad*2}px`;box.append(n);const top=el('div','band-name '+tone(g.id));top.style.cssText=n.style.cssText;top.append(el('b','',g.id||'팀 미정'));box.append(top)}
   const trunk=el('div','axis');trunk.style.cssText=`left:${axis-6}px;top:14px;height:${height-28}px`;box.append(trunk);
   const svg=svgEl('svg',{class:'lines',width,height,'aria-hidden':'true'}),defs=svgEl('defs',{});
   for(const [id,color] of [['ok','#4f46e5'],['bad','#e11d48']]){const m=svgEl('marker',{id:box.id+id,markerWidth:8,markerHeight:8,refX:7,refY:3,orient:'auto'});m.append(svgEl('path',{d:'M0 0V6L7 3z',fill:color}));defs.append(m)}
@@ -172,8 +182,8 @@ function drawTimeline(vp,box,sides,all){
       marks.push({node,ids:[t.id]});box.append(node);continue;
     }
     const n=el('button','task '+v.cls+(h<54?' tight':h<92?' short':'')+(detail&&detail.id===t.id?' sel':''));
-    n.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;n.title=`${t.title} (${v.label}, ${t.owner||'담당 미정'}, ${span(t)})`;
-    n.setAttribute('aria-label',n.title);n.append(marked('b','',v.icon,t.title));if(!compact&&h>=54)n.append(el('span','meta',(t.owner||'담당 미정')+' · '+span(t)));if(!compact&&h>=110&&t.note&&!narrow)n.append(el('span','note',t.note));
+    n.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px`;n.title=`${t.title} (${v.label}, ${t.owner||'담당 미정'}, ${span(t)}${tagKey(t)&&', '+tagLook(tagKey(t)).name})`;
+    n.setAttribute('aria-label',n.title);n.append(marked('b','',v.icon,t.title));if(!compact&&h>=54)n.append(el('span','meta',(t.owner||'담당 미정')+' · '+span(t)));const tag=tagOf(t);if(tag){if(compact||h<(narrow?96:76))tag.className+=' corner';n.append(tag)}if(!compact&&h>=130&&t.note&&!narrow)n.append(el('span','note',t.note));
     n.onpointerenter=e=>{if(e.pointerType==='mouse'){hovered=t.id;highlight()}};n.onpointerleave=()=>{if(hovered===t.id){hovered=null;highlight()}};
     marks.push({node:n,ids:[t.id]});n.onclick=()=>openDetail('tasks',t.id);box.append(n);
   }
@@ -189,13 +199,14 @@ function drawTimeline(vp,box,sides,all){
   if(!tasks.length){const e=el('div','empty'),hidden=all.length>0;e.append(el('h2','',hidden?byTeam?'모든 팀을 숨겼습니다.':'모든 목표를 숨겼습니다.':'아직 작업이 없습니다.'),el('p','',hidden?byTeam?'위의 팀 이름을 다시 누르면 보입니다.':'위의 목표 이름을 다시 누르면 보입니다.':main?'작업 추가를 누르면 시작일부터 종료일까지의 길이로 여기에 놓입니다.':'담당자로 지정된 작업이 생기면 여기에 보입니다.'));box.append(e)}
   const name=id=>byTeam?id||'팀 미정':id?state.goals.find(g=>g.id===id).title:'목표 없음',hidden=[...kinds.map(g=>g.id),''].filter(id=>!shown(id)&&all.some(t=>keyOf(t)===id));sides.replaceChildren();
   // 대시보드에서는 목표 이름을 눌러 그 목표의 가지를 숨기거나 다시 본다.
-  const label=id=>{const cls='g'+tone(id);if(!main)return el('b',cls,name(id));const off=hiddenSet.has(id),b=el('button','goal-pill '+cls,name(id));b.setAttribute('aria-pressed',String(!off));b.title=off?'다시 보기':'누르면 숨깁니다';b.onclick=()=>{if(off)hiddenSet.delete(id);else hiddenSet.add(id);const at=[...sides.querySelectorAll('button')].indexOf(b);draw();sides.querySelectorAll('button')[at]?.focus()};return b};
+  const label=id=>{const cls=tone(id);if(!main)return el('b',cls,name(id));const off=hiddenSet.has(id),b=el('button','goal-pill '+cls,name(id));b.setAttribute('aria-pressed',String(!off));b.title=off?'다시 보기':'누르면 숨깁니다';b.onclick=()=>{if(off)hiddenSet.delete(id);else hiddenSet.add(id);const at=[...sides.querySelectorAll('button')].indexOf(b);draw();sides.querySelectorAll('button')[at]?.focus()};return b};
   // 팀별 보기에서는 화면에 놓인 순서대로 팀 이름을 늘어놓는다.
   if(bands.length)sides.append(...[...bands].sort((a,b)=>a.side-b.side||(a.side?a.from-b.from:b.from-a.from)).map(g=>label(g.id)));
   else if(groups.length>1)for(const side of [0,1]){const n=el('span','side',side?'오른쪽':'왼쪽');groups.forEach((id,i)=>{if(i%2===side)n.append(label(id))});sides.append(n)}
   else if(hidden.length&&groups.length)sides.append(label(groups[0]));
   else if(!hidden.length)sides.append(el('span','',groups.length&&(byTeam||groups[0])?name(groups[0]):'날짜는 위에서 아래로 흐릅니다'));
   if(hidden.length){const n=el('span','side','숨김');n.append(...hidden.map(label));sides.append(n)}
+  const pills=main&&tagPills(tasks);if(pills)sides.append(pills);
   if(byTeam&&all.some(t=>!teamOf(t))){const b=el('button','link','팀 정하기');b.onclick=openProjectSettings;sides.append(b)}
   if(bands.length)placeNames();
   if(main)$('nudges').classList.toggle('hidden',!narrow||width<=W+1);
@@ -203,7 +214,7 @@ function drawTimeline(vp,box,sides,all){
 }
 const teamTone=id=>{const i=teamsOf().findIndex(t=>t.name===id);return i<0?5:i%5};
 const goalTone=id=>{const i=state.goals.findIndex(g=>g.id===id);return i<0?5:i%5};
-function draw(){if(!state)return;for(const [id,by] of [['byGoal','goal'],['byTeam','team']])$(id).setAttribute('aria-pressed',String(groupBy===by));const moved=syncFocus();const risky=issues().length>0;if(!risky)riskOnly=false;$('focusRisk').classList.toggle('hidden',!risky);$('focusRisk').setAttribute('aria-pressed',String(riskOnly));$('zoom').textContent=Math.round(scale/BASE_SCALE*100)+'%';if(currentView()!=='missions')return drawTimeline(viewport,world,$('sides'),state.tasks);drawTimeline($('mViewport'),$('mWorld'),$('mSides'),missionTasks().tasks);frameFocus(moved)}
+function draw(){if(!state)return;if(spot!==null&&!state.tasks.some(t=>tagKey(t)===spot))spot=null;for(const [id,by] of [['byGoal','goal'],['byTeam','team']])$(id).setAttribute('aria-pressed',String(groupBy===by));const moved=syncFocus();const risky=issues().length>0;if(!risky)riskOnly=false;$('focusRisk').classList.toggle('hidden',!risky);$('focusRisk').setAttribute('aria-pressed',String(riskOnly));$('zoom').textContent=Math.round(scale/BASE_SCALE*100)+'%';if(currentView()!=='missions')return drawTimeline(viewport,world,$('sides'),state.tasks);drawTimeline($('mViewport'),$('mWorld'),$('mSides'),missionTasks().tasks);frameFocus(moved)}
 // 내 임무에서 작업 하나를 고르면 그 작업에 머문다. 작업이 화면에 꽉 차는 크기가 축소의 한계이고, 작업 밖으로는 스크롤되지 않는다.
 // 한계에서 더 스크롤하면 무겁게 끌리면서, 그 방향에 있는 이전·이후 작업이 끄는 만큼 선명해졌다가 놓으면 돌아온다.
 const FOCUS_PAD=34,PULL_MAX=170;
@@ -347,8 +358,8 @@ function showDay(d,share=.35){const vp=activeTimeline(),y=TOP+(d-origin)*scale;i
 function focusTask(id){const t=state.tasks.find(t=>t.id===id);if(t&&!stacked())showDay(day(t.start),.15)}
 function zoom(factor,anchor){const vp=activeTimeline(),phone=stacked(),crop=cropTop,at=phone?globalThis.innerHeight*.3-topOffset(vp)+crop:vp.scrollTop+(anchor??=vp.clientHeight*.35),dateAt=origin+(at-TOP)/scale;scale=Math.max(focus?focus.min:3,Math.min(focus?Math.max(220,focus.min*2):220,scale*factor));setPull(0);draw();const y=TOP+(dateAt-origin)*scale;if(phone){if(at>crop)globalThis.scrollBy(0,y-cropTop-at+crop)}else{vp.scrollTop=y-anchor;holdFocus()}}
 $('legend').replaceChildren(...[['st-done','done','완료'],['st-late','late','기한 지남'],['st-doing','doing','진행 중'],['st-todo','todo','예정'],['st-block','block','차단']].map(([cls,kind,text])=>marked('span','badge '+cls,kind,text)),...$('legend').children);
-for(const [id,by] of [['byGoal','goal'],['byTeam','team']])$(id).onclick=()=>{groupBy=by;draw()};
-$('focusRisk').onclick=()=>{riskOnly=!riskOnly;draw()};$('panLeft').onclick=()=>viewport.scrollBy({left:-180,behavior:'smooth'});$('panRight').onclick=()=>viewport.scrollBy({left:180,behavior:'smooth'});
+for(const [id,by] of [['byGoal','goal'],['byTeam','team']])$(id).onclick=()=>{if(groupBy!==by)spot=null;groupBy=by;draw()};
+$('focusRisk').onclick=()=>{riskOnly=!riskOnly;spot=null;draw()};$('panLeft').onclick=()=>viewport.scrollBy({left:-180,behavior:'smooth'});$('panRight').onclick=()=>viewport.scrollBy({left:180,behavior:'smooth'});
 $('zoomIn').onclick=$('mZoomIn').onclick=()=>zoom(1.4);$('zoomOut').onclick=$('mZoomOut').onclick=()=>zoom(1/1.4);$('today').onclick=$('mToday').onclick=()=>state&&showDay(today());
 $('fit').onclick=()=>{if(!state)return;const h=stacked()?globalThis.innerHeight-220:viewport.clientHeight;scale=Math.max(3,Math.min(150,(h-TOP*2)/(endDay-origin)));draw();showDay(origin,0)};
 for(const vp of [viewport,$('mViewport')]){let drag=null;vp.addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();zoom(e.deltaY<0?1.12:1/1.12,e.clientY-vp.getBoundingClientRect().top)}else if(focus&&vp===$('mViewport')&&!stacked()&&!e.shiftKey){e.preventDefault();vp.scrollLeft+=e.deltaX;scrollFocus(e.deltaY*(e.deltaMode===1?16:1))}},{passive:false});
@@ -375,7 +386,7 @@ function showView(v){if(v!==currentShown)$('projectDialog').close();currentShown
 let placed='';
 function go(v,pid=projectId){detail=null;location.hash=v==='projects'?'projects':encodeURIComponent(pid)+'/'+v;return route()}
 async function route(){if(cloudMode&&!cloud.signedIn){projectId=null;state=undefined;return showView('login')}const {pid,view,invite}=parseHash();if(invite)return acceptInvite(invite);if(!pid){projectId=null;state=undefined;clearTimeout(inboxTimer);showView('projects');return refreshProjects()}
-if(pid!==projectId||!state){projectId=pid;state=undefined;detail=null;placed='';chosenMember=null;hovered=null;riskOnly=false;hiddenGoals=new Set();hiddenTeams=new Set();inbox=null;seenProposed=null;team=null;renderTeam();renderInbox();try{state=await request(statePath());render();loadInbox();loadTeam()}catch(e){toast(e.message);location.hash='projects';projectId=null;showView('projects');return refreshProjects()}}showView(view);if(stacked()&&typeof globalThis.scrollTo==='function')globalThis.scrollTo(0,0)}
+if(pid!==projectId||!state){projectId=pid;state=undefined;detail=null;placed='';chosenMember=null;hovered=null;riskOnly=false;hiddenGoals=new Set();hiddenTeams=new Set();spot=null;inbox=null;seenProposed=null;team=null;renderTeam();renderInbox();try{state=await request(statePath());render();loadInbox();loadTeam()}catch(e){toast(e.message);location.hash='projects';projectId=null;showView('projects');return refreshProjects()}}showView(view);if(stacked()&&typeof globalThis.scrollTo==='function')globalThis.scrollTo(0,0)}
 for(const t of document.querySelectorAll('.tab'))t.onclick=()=>go(t.dataset.view);
 $('brand').onclick=()=>go('projects');$('goDashboard').onclick=()=>go('dashboard');$('goMissions').onclick=()=>go('missions');
 if(typeof globalThis.addEventListener==='function')globalThis.addEventListener('hashchange',()=>route());
