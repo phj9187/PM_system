@@ -422,3 +422,5 @@ body{background:var(--b-f4f4f6)}#viewport,.flat .ruler,.tree .ruler{background:v
 :root .t-task.st-idea .t-step i{background:var(--b-ffffff);border:1px dashed var(--l-75767f)}[data-look=dark] .t-task.st-idea .t-step i{background:#9c9b9a1f;border-color:#9c9b9a}
 :root .t-step em{background:repeating-linear-gradient(-45deg,var(--hatch) 0 2px,transparent 2px 6px) var(--hatch-bg)}
 .t-step.st-done .ico{color:var(--muted)}.t-step.st-doing .ico{color:var(--sig)}.t-step.st-late>span{color:var(--over-t)}
+/* 앞뒤 작업이 한 줄에 붙어 선이 짧아도 밀림 표시는 늘 보인다(1-2 사용자) */
+.dep-stop.short{width:9px;height:9px;margin:-4.5px 0 0 -4.5px;background-size:4.5px 1.5px;box-shadow:0 0 0 1px var(--l-ffffff)}
