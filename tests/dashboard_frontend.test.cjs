@@ -281,6 +281,25 @@ test('늦은 작업에 이어진 작업은 밀려 보이지만 저장된 날짜�
   assert.equal(app.run(`day(state.tasks[1].start)-today()`),-1);
 });
 
+test('늦은 작업을 완료해도 늦은 기간과 뒤 작업의 밀림이 남는다',async()=>{
+  const app=browser();await settle();await app.open();
+  const drawn=()=>JSON.parse(app.run(`JSON.stringify(slipped(state.tasks).map(t=>({start:day(t.start)-today(),end:day(t.end)-today(),till:t.till===undefined?null:t.till-today(),slip:t.slip||0,over:t.over||0})))`));
+  await app.run(`(async()=>{${T};const next=structuredClone(state);next.tasks=[t('늦음',-5,-2,'진행 중'),t('다음',-1,1,'예정',['늦음']),t('그다음',2,3,'예정',['다음']),t('제때',-5,0,'진행 중'),t('별개',1,2,'예정',['제때'])];await save(next)})()`);
+  const before=drawn();
+  await app.run(`change('tasks','늦음',{status:'완료'},'')`);await app.run(`change('tasks','제때',{status:'완료'},'')`);
+  const after=drawn();
+  assert.deepEqual(after[0],{start:-5,end:-2,till:0,slip:0,over:2});
+  assert.deepEqual(after.slice(1,3),before.slice(1,3));assert.equal(after[1].slip,2);
+  assert.deepEqual([after[3].over,after[4].slip],[0,0]);
+  // 저장된 날짜는 그대로이고, 시작하거나 끝내도 계획한 자리로 되돌아가지 않는다.
+  assert.equal(app.run(`day(state.tasks[1].start)-today()`),-1);
+  await app.run(`change('tasks','다음',{status:'진행 중'},'')`);assert.equal(drawn()[1].start,0);
+  // 실제로 끝낸 날을 계획한 날로 고치면 밀림도 사라진다.
+  await app.run(`change('tasks','늦음',{doneAt:iso(today()-2)},'')`);assert.deepEqual(drawn().slice(0,2).map(t=>[t.over,t.slip]),[[0,0],[0,0]]);
+  // 끝낸 날이 적히지 않은 예전 작업은 계획대로 그린다.
+  await app.run(`change('tasks','늦음',{doneAt:undefined},'')`);assert.equal(drawn()[0].till,null);
+});
+
 test('날짜를 늦추면 이어진 작업과 그 세부 단계도 필요한 만큼만 옮긴다',async()=>{
   const app=browser();await settle();await app.open();
   await app.run(`(async()=>{${T};const next=structuredClone(state);next.tasks=[t('가',0,1,'진행 중'),t('나',2,3,'예정',['가'],{steps:[{id:'s',title:'준비',start:iso(today()+2),end:iso(today()+2),done:false}]}),t('멀리',20,21,'예정',['나'])];await save(next)})()`);

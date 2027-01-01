@@ -225,15 +225,15 @@ function zoomStep(now){if(!onBoard()||!plan||!zoomGrab){moving=false;return}
 // ── 가로 타임라인(넓은 화면): 날짜는 왼쪽에서 오른쪽. 휴대폰은 세로 그대로(12-30 사용자가 가로 버전 요청).
 // 겹치지 않는 작업은 한 줄에 놓아 높이를 줄이고, 연결선이 잘 드러나는 자리를 찾는다(12-30 사용자). 확대하면 날짜 간격만 넓어지고, 세부 단계가 있는 작업만 줄이 아래로 펼쳐진다.
 // 지연은 이어진 작업까지 밀어 보여 준다(12-31 23:48 사용자). 저장된 날짜는 그대로 두고, 그릴 때만 예상 날짜로 옮긴 복사본을 쓴다.
-// slip: 앞 작업 때문에 밀린 날 수 / till: 옮기지 않은 작업이 실제로 끝날 것으로 보이는 날(막대 뒤의 점선이 여기까지 간다)
-function slipped(list){const guess=forecast(state);return list.map(t=>{const f=guess.get(t.id);if(!f||t.idea||t.status==='완료')return t;
-  const by=f.from&&t.status==='예정'?f.start-day(t.start):0;if(by>0){const now={start:iso(day(t.start)+by),end:iso(day(t.end)+by)};return {...t,...now,...(t.steps?.length?{steps:movedSteps(t,now)}:{}),plan:t,slip:by}}
-  return f.end>day(t.end)?{...t,till:f.end}:t})}
+// over: 계획보다 늦게 끝난 날 수 / slip: 앞 작업 때문에 밀린 날 수 / till: 옮기지 않은 작업이 실제로 끝날 것으로 보이는 날(막대 뒤의 점선이 여기까지 간다)
+function slipped(list){const guess=forecast(state);return list.map(t=>{const f=guess.get(t.id);if(!f||t.idea)return t;
+  let out=t;const by=f.slide;if(by>0){const now={start:iso(day(t.start)+by),end:iso(day(t.end)+by)};out={...t,...now,...(t.steps?.length?{steps:movedSteps(t,now)}:{}),plan:t,slip:by}}
+  if(f.end>day(out.end))out={...out,till:f.end};const over=t.status==='완료'?f.end-day(t.end):0;return over>0?{...out,over}:out})}
 const slipOne=t=>t?slipped([t])[0]:t,lastDay=t=>Math.max(day(t.end),t.till||0),tailDay=t=>!t.till?day(t.end)+.78:t.till===today()?today()+.5:t.till+.78;
-const tailTip=t=>t.title+': '+(isLate(t)?'기한이 '+(today()-day(t.end))+'일 지났습니다':'기한을 넘길 것으로 보입니다')+(t.till>today()?' · 예상 완료 '+md(iso(t.till)):'');
-// 'N일 밀림', 'N일 지남'만 빨간 글자로 나눠 담는다.
-const metaLine=text=>{const n=el('span','t-meta');n.append(...text.split(/(\d+일 (?:밀림|지남))/).filter(Boolean).map(x=>/일 (밀림|지남)$/.test(x)?el('span','late-note',x):x));return n};
-const slipNote=t=>t.slip?t.slip+'일 밀림':'';
+const tailTip=t=>t.over?t.title+': 계획보다 '+t.over+'일 늦게 끝났습니다 ('+md(t.doneAt)+' 완료)':t.title+': '+(isLate(t)?'기한이 '+(today()-day(t.end))+'일 지났습니다':'기한을 넘길 것으로 보입니다')+(t.till>today()?' · 예상 완료 '+md(iso(t.till)):'');
+// 'N일 밀림', 'N일 지남', 'N일 늦게 완료'만 빨간 글자로 나눠 담는다.
+const metaLine=text=>{const n=el('span','t-meta');n.append(...text.split(/(\d+일 (?:밀림|지남|늦게 완료))/).filter(Boolean).map(x=>/일 (밀림|지남|늦게 완료)$/.test(x)?el('span','late-note',x):x));return n};
+const slipNote=t=>t.over?t.over+'일 늦게 완료':t.slip?t.slip+'일 밀림':'';
 const FLAT={x0:26,axis:36,text:17,bar:14,step:20,side:36},flat=()=>!stacked();
 const inkOf=(()=>{let g=null;const known=new Map();return (text,font)=>{const k=font+text;if(!known.has(k)){g??=document.createElement('canvas').getContext('2d');g.font=font+' '+getComputedStyle(document.body).fontFamily;known.set(k,g.measureText(text).width)}return known.get(k)}})();
 const flatInfo=(t,level,full)=>{const days=day(t.end)-day(t.start)+1,late=[slipNote(t)||isLate(t)&&(today()-day(t.end))+'일 지남',t.status==='차단'&&'막힘'].filter(Boolean).join(' · ');return [full||level>2?(days>1?md(t.start)+'~'+md(t.end):md(t.start)):'',days+'일',late,level>1?teamText(t):'',level>2?t.owner||(teamText(t)?'':'담당 미정'):''].filter(Boolean).join(' · ')};
@@ -355,7 +355,7 @@ function drawFlat(vp,box,sides,all){
   const now=performance.now(),shown=new Set(),svg=svgEl('svg',{class:'lines',width,height,'aria-hidden':'true'});box.append(svg);
   for(const c of cards){
     const {t}=c,v=look(t),days=c.e-c.s+1,n=el('button','t-task '+v.cls+(shownAt(c)||bad(t)?'':' minor')+(detail?.id===t.id?' sel':''));n.style.cssText=`left:${c.x1}px;top:${c.y}px;width:${slim>.5?c.x2-c.x1:Math.max(c.x2-c.x1,c.textW-8)}px;height:${head+FLAT.bar}px`;
-    const teamNote=teamsOfTask(t).filter(Boolean).join(', '),label=`${t.title} (${v.label}, ${t.owner||'담당 미정'}, ${span(t)}, ${days}일${t.slip?', 앞 작업이 늦어 '+t.slip+'일 밀림, 원래 '+span(t.plan):''}${teamNote?', 팀: '+teamNote:''})`;n.title=label;n.setAttribute('aria-label',label);
+    const teamNote=teamsOfTask(t).filter(Boolean).join(', '),label=`${t.title} (${v.label}, ${t.owner||'담당 미정'}, ${span(t)}, ${days}일${t.slip?', 앞 작업이 늦어 '+t.slip+'일 밀림, 원래 '+span(t.plan):''}${t.over?', 계획보다 '+t.over+'일 늦게 완료':''}${teamNote?', 팀: '+teamNote:''})`;n.title=label;n.setAttribute('aria-label',label);
     const stick=el('span','t-bar'),text=el('span','t-text'),b=marked('b','',v.icon,t.title);text.style.cssText=`top:${head-FLAT.text-2}px;opacity:${named}`;if(slim>.5){if(!c.lane)n.classList.add('first');text.style.setProperty('--dx',Math.min(0,W-12-c.x1-c.textW)+'px')}stick.style.cssText=`top:${head}px;width:${c.x2-c.x1}px;height:${FLAT.bar}px`;text.append(b);if(c.info)text.append(metaLine(c.info));if(c.next)text.style.maxWidth=Math.max(24,X(c.next.s+.08)-c.x1-8)+'px';
     if(c.tail-c.x2>3){const tail=el('div','t-tail'+(c.open?' inside':''));tail.style.cssText=`left:${c.x2-3}px;top:${c.barY}px;width:${c.tail-c.x2+3}px;height:${FLAT.bar}px`;tail.title=tailTip(t);box.append(tail);marks.push({node:tail,ids:[t.id]})}
     if(c.open>.001){const frame=el('span','t-frame'),full=c.steps.length*FLAT.step+8,inner=Math.max(0,Math.min(1,(c.open-.3)/.7)),wide=c.x2-c.x1+14+(c.full-c.x2-7)*c.open;c.fr=c.x1-7+wide;frame.style.cssText=`width:${wide}px;height:${FLAT.text+FLAT.bar+10+full*c.open}px;opacity:${Math.min(1,c.open*4)}`;n.prepend(frame);n.classList.add('open');n.style.height=FLAT.text+FLAT.bar+full*c.open+'px';n.style.width=wide-8+'px';
