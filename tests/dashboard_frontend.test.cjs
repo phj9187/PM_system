@@ -281,6 +281,12 @@ test('늦은 작업에 이어진 작업은 밀려 보이지만 저장된 날짜�
   assert.equal(app.run(`day(state.tasks[1].start)-today()`),-1);
 });
 
+test('타임라인의 세부 단계 제목은 길 때만 앞부분을 남기고 줄인다',()=>{
+  const app=browser(),short=name=>app.run(`shortName(${JSON.stringify(name)})`);
+  assert.equal(short('팀에 보여 주고 의견 받기'),'팀에 보여 주고 의견 받기');
+  assert.equal(short('직접 가서 보기 그리고 관계자에게 전달하기'),'직접 가서 보기 그리고 관계…');
+});
+
 test('앞 작업에 문제가 있으면 다음 작업까지 날이 남아도 연결선으로 알린다',async()=>{
   const app=browser();await settle();await app.open();
   await app.run(`(async()=>{${T};const next=structuredClone(state);next.tasks=[t('늦음',-5,-2,'진행 중'),t('다음',3,4,'예정',['늦음']),t('그다음',5,6,'예정',['다음']),t('막힘',0,2,'차단'),t('뒤',5,6,'예정',['막힘'])];await save(next)})()`);
