@@ -2,15 +2,15 @@
 // 실행: node --experimental-strip-types --test tests/discord_sync.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createHandler,validate,canView,titleKey} from '../supabase/functions/discord-sync/index.ts';
+import {createHandler,validate,canView,titleKey,noticeMessage} from '../supabase/functions/discord-sync/index.ts';
 
 const PID='11111111-1111-1111-1111-111111111111',VIEW=String((1n<<10n)|(1n<<16n)),JWT='a.b.c';
 const STATE={goals:[{id:'g1',title:'베타 출시',due:'2027-01-10',done:false}],tasks:[]};
 const guild={id:'900',owner_id:'1',roles:[{id:'900',permissions:VIEW},{id:'50',permissions:'0'}]};
 const message=(id,content,extra={})=>({id,content,timestamp:'2026-12-25T01:00:00Z',author:{id:'7',username:'minji',global_name:'민지'},...extra});
 
-function setup({who={},job={},messages=[],gemini,channel={},members={777:{user:{id:'777'},roles:[]}},env={}}={}){
-  const calls=[],finished=[],jobs=[];
+function setup({who={},job={},messages=[],gemini,channel={},members={777:{user:{id:'777'},roles:[]}},env={},notices=[],send=()=>new Response('{}')}={}){
+  const calls=[],finished=[],jobs=[],told=[];
   const vars={SUPABASE_URL:'https://db.test',SUPABASE_SECRET_KEYS:'{"default":"sb_secret_x"}',DISCORD_BOT_TOKEN:'bot-token',GEMINI_API_KEY:'gem-key',...env};
   const json=(b,status=200)=>new Response(JSON.stringify(b),{status});
   const fetcher=async(url,o={})=>{
@@ -20,6 +20,9 @@ function setup({who={},job={},messages=[],gemini,channel={},members={777:{user:{
     if(url.endsWith('/rpc/link_discord'))return new Response('');
     if(url.endsWith('/rpc/sync_begin'))return json([{project_id:PID,channel_id:'123456',guild_id:'900',cursor:'',discord_id:'777',state:STATE,known:[],...job}]);
     if(url.endsWith('/rpc/sync_finish')){finished.push(body);return json(1)}
+    if(url.endsWith('/rpc/notice_begin'))return json(notices);
+    if(url.endsWith('/rpc/notice_finish')){told.push(body);return new Response('')}
+    if(o.method==='POST'&&url.startsWith('https://discord.com'))return send(url,body);
     if(url.includes('generativelanguage'))return gemini(url,body);
     const p=new URL(url),path=p.pathname.replace('/api/v10','');
     if(path==='/guilds/900')return json(guild);
@@ -33,7 +36,7 @@ function setup({who={},job={},messages=[],gemini,channel={},members={777:{user:{
   };
   const handler=createHandler(n=>vars[n],fetcher,p=>jobs.push(p));
   const call=async(body,headers={authorization:'Bearer '+JWT})=>{const r=await handler(new Request('https://f.test',{method:'POST',headers,body:JSON.stringify(body)}));await Promise.all(jobs);return {status:r.status,body:await r.json()}};
-  return {call,calls,finished};
+  return {call,calls,finished,told};
 }
 const answer=data=>()=>new Response(JSON.stringify({candidates:[{content:{parts:[{thought:true,text:'생각'},{text:JSON.stringify(data)}]}}]}));
 
@@ -93,6 +96,29 @@ test('예약 작업은 맞는 값일 때만, 로그인하지 않은 요청은 �
   assert.equal((await s.call({action:'sync',project_id:PID},{authorization:'Bearer sb_publishable_x'})).status,401);
   assert.equal(s.finished.length,0);
   assert.equal((await s.call({},{'x-cron-secret':'good'})).status,200);assert.equal(s.finished.length,1);
+});
+const notice=(id,extra={})=>({id,project_id:PID,channel_id:'123456',project:'영상',kind:'blocked',title:'촬영',who:'준호',reason:'비가 옴',due:'',by:'준호',mentions:['777'],...extra});
+test('알림은 프로젝트마다 한 번에 보내고, 정해진 사람만 부른다',async()=>{
+  const sent=[],P2=PID.replace(/1$/,'2');
+  const s=setup({send:(url,b)=>{sent.push([url,b]);return new Response('{}')},gemini:()=>assert.fail('부르면 안 됨'),
+    notices:[notice(1,{title:'@everyone *촬영*\n<@5>'}),notice(2,{kind:'decision',title:'장소',who:'',due:'2027-01-05',mentions:['888','777']}),notice(3,{project_id:P2,channel_id:'55555',mentions:[]})]});
+  assert.deepEqual(await s.call({action:'notify'},{'x-cron-secret':'good'}),{status:200,body:{started:0}});
+  assert.equal(s.finished.length,0);assert.equal(sent.length,2);
+  const [url,b]=sent[0];
+  assert.match(url,/\/channels\/123456\/messages$/);assert.deepEqual(b.allowed_mentions,{parse:[],users:['777','888']});
+  assert.ok(b.content.includes('\\@everyone \\*촬영\\* \\<\\@5\\>'));assert.match(b.content,/결정할 사람 팀장 · 1\/5까지/);assert.ok(b.content.includes(PID+'/home'));
+  assert.ok(!sent[1][1].content.includes('확인해 주세요'));
+  assert.deepEqual(s.told.map(t=>[t.p_id,t.p_ids,t.p_error]),[[PID,[1,2],''],[P2,[3],'']]);
+});
+test('알림을 못 보내면 이유를 남기고, 로그인한 사람은 직접 부를 수 없다',async()=>{
+  const s=setup({notices:[notice(1)],send:()=>new Response('{}',{status:403})});
+  await s.call({action:'notify'},{'x-cron-secret':'good'});assert.match(s.told[0].p_error,/메시지 보내기 권한/);
+  const u=setup({notices:[notice(1)],send:()=>assert.fail('부르면 안 됨')});
+  assert.equal((await u.call({action:'notify',project_id:PID})).status,400);assert.equal((await u.call({action:'notify'},{'x-cron-secret':'bad'})).status,401);assert.equal(u.told.length,0);
+});
+test('알림이 많아도 Discord 글자 수를 넘지 않는다',()=>{
+  const m=noticeMessage(Array.from({length:50},(_,i)=>notice(i,{title:'*'.repeat(200),reason:'_'.repeat(900),who:'@'.repeat(200),by:'#'.repeat(100),mentions:Array.from({length:30},(_,k)=>String(10n**18n+BigInt(k)))})),'https://a.test/');
+  assert.ok(m.content.length<=2000,String(m.content.length));assert.match(m.content,/그 밖에 \d+건/);
 });
 test('Discord 권한 계산과 중복 비교',()=>{
   const member={user:{id:'777'},roles:['50']},hide={id:'900',type:0,allow:'0',deny:VIEW};

@@ -282,6 +282,69 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(self.names(), [('junho', MEMBER, 't'), ('민지', OWNER, 't')])
 
 
+    def save(self, uid, **items):
+        rev = psql(f"select revision from public.projects where id = '{self.pid}'")
+        as_user(uid, f"select public.save_project('{self.pid}', {state(**items)}, {rev})")
+
+    def notices(self):
+        return [n for n in json.loads(self.service('select public.notice_begin()')) if n['project_id'] == self.pid]
+
+    def finish(self, notices, error=''):
+        ids = '{' + ','.join(str(n['id']) for n in notices) + '}'
+        self.service(f"select public.notice_finish('{self.pid}', '{ids}', '{error}')")
+
+    def test_notices_call_the_right_people(self):
+        task = lambda **kw: {'id': 't1', 'title': '촬영', 'start': '2026-12-01', 'end': '2026-12-05', 'status': '차단', 'owner': 'junho, 모르는이',
+                             'block': {'reason': '비가 옴'}, **kw}
+        ask = lambda i, to: {'id': i, 'title': '장소', 'due': '2026-12-09', 'done': False, 'to': to}
+        self.join()
+        before = psql("select coalesce(json_agg(i), '[]') from auth.identities i")
+        self.addCleanup(lambda: psql(f"delete from auth.identities; insert into auth.identities select * from json_populate_recordset(null::auth.identities, '{before}')"))
+        psql(f"delete from auth.identities; insert into auth.identities values ('111', '{OWNER}', 'discord'), ('222', '{MEMBER}', 'discord')")
+        self.save(OWNER, tasks=[task()])
+        self.assertEqual(self.notices(), [])  # 채널을 연결하지 않았으면 만들지 않는다.
+        self.link()
+        self.save(OWNER, tasks=[task(title='촬영 2')])
+        self.assertEqual(self.notices(), [])  # 이미 막혀 있던 작업은 다시 알리지 않는다.
+        self.save(OWNER, tasks=[task(status='진행 중')])
+        self.save(MEMBER, tasks=[task()], decisions=[ask('d1', 'junho'), ask('d2', ''), ask('d3', '모르는이')])
+        got = self.notices()
+        self.assertEqual([(n['kind'], n['mentions'], n['by']) for n in sorted(got, key=lambda n: (n['kind'], n['who']))],
+                         [('blocked', ['111'], 'junho'), ('decision', ['111'], 'junho'), ('decision', [], 'junho'), ('decision', ['111'], 'junho')])
+        self.assertEqual({n['reason'] for n in got}, {'비가 옴', ''})
+        self.assertEqual(self.notices(), [])  # 보내는 중인 것은 겹쳐 집지 않는다.
+        self.finish(got, '권한 없음')
+        self.assertEqual(psql(f"select notice_error from public.project_discord where project_id = '{self.pid}'"), '권한 없음')
+        psql(f"update private.notices set locked_until = null where project_id = '{self.pid}'")
+        self.save(OWNER, tasks=[task(status='완료')], decisions=[{**ask('d1', 'junho'), 'done': True}, ask('d2', '')])
+        again = self.notices()
+        self.assertEqual([n['title'] for n in again], ['장소'])  # 그사이 풀리거나 정해지거나 지워진 것은 뺀다.
+        self.finish(again)
+        self.assertEqual(psql(f"select count(*) from private.notices where project_id = '{self.pid}'"), '0')
+        self.assertEqual(psql(f"select notice_error from public.project_discord where project_id = '{self.pid}'"), '')
+        for call in ('notice_begin()', f"notice_finish('{self.pid}', '{{}}', '')"):
+            self.denied(OWNER, f'select public.{call}')
+            self.denied('', f'select public.{call}', role='anon')
+        self.denied(OWNER, 'select * from private.notices')
+
+    def test_wake_runs_on_new_notice_and_never_blocks_saving(self):
+        sql = (ROOT/'supabase/schedule.sql').read_text(encoding='utf-8')
+        sql = sql[sql.index('create or replace function private.wake_notices'):]
+        ask = lambda i: {'id': i, 'title': '장소', 'due': '2026-12-09', 'done': False}
+        self.link()
+        try:
+            psql(sql)
+            self.save(OWNER, decisions=[ask('d1')])  # net이 없어도 저장된다.
+            psql("""create schema net; create table net.calls (body jsonb, secret text);
+                create function net.http_post(url text, headers jsonb, body jsonb, timeout_milliseconds integer) returns bigint language sql as $$
+                  insert into net.calls values (body, headers->>'x-cron-secret'); select 1::bigint $$;""")
+            self.save(OWNER, decisions=[ask('d1'), ask('d2'), ask('d3')])
+            self.save(OWNER, title='새 제목', decisions=[ask('d1'), ask('d2'), ask('d3')])
+            self.assertEqual(psql("select body->>'action', length(secret) from net.calls"), 'notify|64')
+        finally:
+            psql('drop trigger if exists pm_wake_notices on private.notices; drop schema if exists net cascade')
+
+
 class ConfigTests(unittest.TestCase):
     def test_public_config_has_no_secret(self):
         text = (ROOT/'dashboard/config.js').read_text(encoding='utf-8')
