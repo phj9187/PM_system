@@ -44,6 +44,13 @@ class DashboardTests(unittest.TestCase):
         self.assertNotIn('steps', validate(s)['tasks'][0])
         a['steps']=[{'id':'s1','title':'초안','start':a['start'],'end':a['end'],'done':True,'extra':1}]
         self.assertEqual(validate(s)['tasks'][0]['steps'], [{k:v for k,v in a['steps'][0].items() if k!='extra'}])
+        second = {'id':'s2','title':'검토','start':a['start'],'end':a['end'],'done':False,'after':['s1']}
+        a['steps'].append(second)
+        self.assertEqual(validate(s)['tasks'][0]['steps'][1]['after'], ['s1'])
+        for bad in (['없음'], 's1', [1], ['s2']):
+            second['after'] = bad
+            with self.assertRaises(ValueError): validate(s)
+        a['steps'].pop()
         a['steps'][0]['done']='yes'
         with self.assertRaises(ValueError): validate(s)
         del a['steps']

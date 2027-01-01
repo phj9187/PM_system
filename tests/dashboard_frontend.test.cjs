@@ -223,6 +223,11 @@ test('세부 계획은 작업에 저장되고, 편집해도 남으며, 작업을
   app.run(`go('missions')`);app.run(`openDetail('tasks','t')`);
   assert.equal(app.run('focus.id'),'t');app.run('closeDetail()');assert.equal(app.run('focus'),null);
   await assert.rejects(app.run(`savePlan('t',all=>all.map(s=>({...s,end:'2026-11-01'})))`));
+  // 세부 작업끼리 잇기: 돌고 도는 연결은 막고, 지운 단계로 가는 연결은 함께 지운다.
+  assert.throws(()=>app.run(`checkStepLinks([{id:'a',after:['b']},{id:'b',after:['a']}])`),/돌고/);
+  assert.throws(()=>app.run(`checkStepLinks([{id:'a',after:['x']}])`),/연결/);
+  app.run(`checkStepLinks([{id:'a'},{id:'b',after:['a']},{id:'c',after:['a','b']}])`);
+  assert.equal(app.run(`JSON.stringify(dropLostLinks([{id:'b',after:['a']},{id:'c',after:['a','b']}]))`),'[{"id":"b"},{"id":"c","after":["b"]}]');
   assert.equal(app.run('state.tasks[0].steps[0].end'),'2026-12-02');
 });
 
