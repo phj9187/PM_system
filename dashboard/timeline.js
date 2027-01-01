@@ -42,7 +42,7 @@ function makePlan(all,W,phone,u,lo){
 // 화살촉(1-2 사용자): '중간'에서 가장 크고, '전체'로 갈수록 작아져 선 끝이 보이며, '세부'로 갈수록 작고 옅어지다 사라진다.
 function tipOf(way,down){
   const [,mid,far]=plan.levels,z=Math.log(mapZ),m=Math.log(mid),near=Math.max(0,Math.min(1,z/m)),t=Math.max(boxG,Math.max(0,Math.min(1,(z-m)/(Math.log(far*.985)-m)))),gone=t*t*(3-2*t),[x,y]=way.at(-1);
-  const k=(.55+.45*near)*(1-.6*gone),l=6*k,w=4*k,n=svgEl('path',{class:'tip',d:down?`M${x} ${y+.5}l${-w} ${-l}h${2*w}z`:`M${x+.5} ${y}l${-l} ${-w}v${2*w}z`});n.style.opacity=1-gone;return n}
+  const k=(.55+.23*near)*(1-.6*gone),l=6*k,w=4*k,n=svgEl('path',{class:'tip',d:down?`M${x} ${y+.5}l${-w} ${-l}h${2*w}z`:`M${x+.5} ${y}l${-l} ${-w}v${2*w}z`});n.style.opacity=1-gone;return n}
 const levelNow=()=>{let n=1;for(let i=1;i<3;i++)if(plan&&mapZ>=plan.levels[i]*.985)n=i+1;return n};
 // ── 확대할 때의 움직임: boxG는 상자가 펼쳐진 정도(0=막대, 1=상자).
 let boxG=0,shapes=null,shapesFor='',survey=null;
@@ -113,7 +113,7 @@ function drawLinks(vp,box,sides,all){
   sides.replaceChildren();
   [...$('levels').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===level)));$('zoomOut').disabled=mapZ<=1.001;$('zoomIn').disabled=mapZ>=plan.max*.999;
   const left=box.querySelectorAll('.t-task.plain').length;const heldTask=held&&all.find(t=>t.id===held);board.classList.toggle('held',!!heldTask);$('levelNote').textContent=heldTask?'‘'+heldTask.title+'’과(와) 이어진 작업 '+all.filter(t=>t.id!==held&&chainOf(held).has(t.id)).length+'개 · 여백을 누르면 풀립니다':left?'이름이 없는 작업 '+left+'개는 확대하면 이름이 나타납니다':all.length&&level<3?'확대하면 세부 단계가 나타납니다':'';
-  $('nudges').classList.toggle('hidden',width<=W+1);addAsks(box,c=>[X(c.bx)-8.5,Y(c.y)-2],d=>[rulerW-10,Math.max(4,yOf(d)+scale/2-8)]);addIdeaButtons(box,c=>[X(c.bx)+T,Y(c.y)+84]);highlight();placeNames();
+  addAsks(box,c=>[X(c.bx)-8.5,Y(c.y)-2],d=>[rulerW-10,Math.max(4,yOf(d)+scale/2-8)]);addIdeaButtons(box,c=>[X(c.bx)+T,Y(c.y)+84]);highlight();placeNames();
 }
 // ── 이동과 확대: 가리킨 곳을 붙잡고 확대한다.
 const spotAt=(px,py)=>flat()?flatSpot(px,py):({bx:(viewport.scrollLeft+px-plan.x0)/wide(mapZ),v:((stacked()?cropTop:viewport.scrollTop)+py-plan.y0)/mapZ});
@@ -237,7 +237,7 @@ const tailTip=t=>t.over?t.title+': 계획보다 '+t.over+'일 늦게 끝났습�
 // 'N일 밀림', 'N일 지남', 'N일 늦게 완료'만 빨간 글자로 나눠 담는다.
 const metaLine=text=>{const n=el('span','t-meta');n.append(...text.split(/(\d+일 (?:밀림|지남|늦게 완료))/).filter(Boolean).map(x=>/일 (밀림|지남|늦게 완료)$/.test(x)?el('span','late-note',x):x));return n};
 const slipNote=t=>t.over?t.over+'일 늦게 완료':t.slip?t.slip+'일 밀림':'';
-const FLAT={x0:26,axis:36,text:17,bar:14,step:20,side:36,gap:14,edge:72},flat=()=>!stacked();
+const FLAT={x0:26,axis:36,text:17,bar:14,step:20,side:36,gap:14,edge:156},flat=()=>!stacked();
 const inkOf=(()=>{let g=null;const known=new Map();return (text,font)=>{const k=font+text;if(!known.has(k)){g??=document.createElement('canvas').getContext('2d');g.font=font+' '+getComputedStyle(document.body).fontFamily;known.set(k,g.measureText(text).width)}return known.get(k)}})();
 const flatInfo=(t,level,full)=>{const days=day(t.end)-day(t.start)+1,late=[slipNote(t)||isLate(t)&&(today()-day(t.end))+'일 지남',t.status==='차단'&&'막힘'].filter(Boolean).join(' · ');return [full||level>2?(days>1?md(t.start)+'~'+md(t.end):md(t.start)):'',days+'일',late,level>1?teamText(t):'',level>2?t.owner||(teamText(t)?'':'담당 미정'):''].filter(Boolean).join(' · ')};
 const flatText=(t,info)=>Math.min(230,inkOf(t.title,'600 12.5px'))+inkOf(info,'11.5px')+(info?40:32);
@@ -349,9 +349,9 @@ function drawFlat(vp,box,sides,all){
   if(!state||!vp.clientWidth)return;marks=[];
   const W=vp.clientWidth,H=vp.clientHeight,p=state.project,dates=[day(p.start),day(p.end),...all.flatMap(t=>[day(t.start),lastDay(t)])],lo=Math.min(...dates),hi=Math.max(...dates);
   const where=[projectId,currentView(),currentView()==='missions'?missionWho():'','flat'].join('/');if(mapFor!==where){mapFor=where;cancelAnimationFrame(flight);clearTimeout(settle);moving=false;fresh=true;grip=focus?1:0;seen=new Set()}
-  // 자리와 선 모양은 자료나 창 크기가 바뀔 때만 다시 정한다. 크기는 스크롤 막대를 뺀 고정값으로 재고(막대가 생겼다 없어져도 그대로),
+  // 자리와 선 모양은 자료나 창 크기가 바뀔 때만 다시 정한다. 스크롤 막대는 숨겨 두어(1-2 사용자) 자리를 차지하지 않으므로 화면 크기가 도중에 바뀌지 않고,
   // 확대하는 동안에는 자료가 같으면 절대 다시 계산하지 않는다(12-30 사용자: 확대할 때 심한 랙).
-  const fixW=vp.offsetWidth-14+(currentView()==='dashboard'?$('dashInfo').offsetWidth:0),fixH=vp.offsetHeight-14,data=['flat',where,all.map(t=>t.id).join(),lo,today(),JSON.stringify([state.tasks,state.goals,p.teams,all.filter(t=>t.idea)])].join('|'),sign=[data,fixW,fixH,document.fonts?.status].join('|');
+  const fixW=W+(currentView()==='dashboard'?$('dashInfo').offsetWidth:0),fixH=H,data=['flat',where,all.map(t=>t.id).join(),lo,today(),JSON.stringify([state.tasks,state.goals,p.teams,all.filter(t=>t.idea)])].join('|'),sign=[data,fixW,fixH,document.fonts?.status].join('|');
   if(plan?.sign!==sign&&!(moving&&plan?.flat&&plan.data===data)){const keep=plan?.flat&&plan.where===where&&plan.levels&&mapZ>1.001?plan.keep:null;plan=flatPlan(all,fixW,fixH,lo,hi,where);plan.where=where;plan.keep=keep;plan.sign=sign;plan.data=data}
   fitScale=plan.u;fitFor='';if(fresh&&!survey)mapZ=homeZ();mapZ=Math.max(1,Math.min(zMax(),mapZ));const z=mapZ,level=levelNow(),slim=slimNow(),head=FLAT.text*(1-slim),named=Math.max(0,1-slim*1.7);plan.rowH=plan.rowFull+(SLIM_ROW-plan.rowFull)*slim;plan.mid=(plan.rowH+head)/2+3*(1-slim);scale=fitScale*z;const pad=survey?0:flatPad();plan.x0=FLAT.x0+pad;origin=lo-plan.x0/scale;if(!moving)boxG=level>2||grip&&!survey?1:0;
   const X=d=>(d-origin)*scale,cards=[...plan.tasks.values()],tops=[FLAT.axis];
@@ -399,7 +399,7 @@ function drawFlat(vp,box,sides,all){
   // '전체'에서는 이름이 없으므로 문제발생 아이콘을 막대 앞머리에 단다. 결정 물음표는 그 옆에 둔다.
   const warned=c=>slim>.5&&bad(c.t);for(const c of cards)if(warned(c)){const n=el('span','t-warn');n.append(icon('late'));n.style.cssText=`left:${c.x1-2}px;top:${c.barY-2.5}px;opacity:${slim*2-1}`;box.append(n);marks.push({node:n,ids:[c.t.id]})}
   addAsks(box,c=>[c.x1+(warned(c)?20:1),c.barY-1.5],d=>[Math.max(4,Math.min(width-20,X(d+.5)-8)),27]);addIdeaButtons(box,c=>[c.x1,c.barY+FLAT.bar+10]);
-  $('nudges').classList.toggle('hidden',width<=W+1);highlight();
+  highlight();
 }
 // ── 왼쪽 네 칸을 타임라인 안으로(12-31 22:26 사용자)
 //  · 프로젝트 정보와 목표는 프로젝트 홈으로, 결정 대기는 물음표로, 대화에서 찾은 제안은 옅은 작업으로 옮겼다.

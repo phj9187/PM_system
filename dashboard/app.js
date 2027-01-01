@@ -283,7 +283,7 @@ const activeTimeline=()=>viewport;
 const topOffset=vp=>vp.getBoundingClientRect().top-(document.querySelector('header').offsetHeight+50);
 function showDay(d,share=.35){if(flat()){viewport.scrollLeft=(d-origin)*scale-viewport.clientWidth*share;return}const vp=activeTimeline(),y=TOP+(d-origin)*scale;if(stacked())globalThis.scrollTo({top:Math.max(0,globalThis.scrollY+topOffset(vp)+y-cropTop-globalThis.innerHeight*share/2)});else vp.scrollTop=Math.max(0,y-vp.clientHeight*share)}
 $('legend').replaceChildren(...[['st-done','done','완료'],['st-late','late','문제발생'],['st-doing','doing','진행 중'],['st-todo','todo','예정'],['st-idea','idea','제안']].map(([cls,kind,text])=>marked('span','badge '+cls,kind,text)),...$('legend').children);
-$('focusRisk').onclick=()=>{riskOnly=!riskOnly;draw()};$('panLeft').onclick=()=>viewport.scrollBy({left:-180,behavior:'smooth'});$('panRight').onclick=()=>viewport.scrollBy({left:180,behavior:'smooth'});
+$('focusRisk').onclick=()=>{riskOnly=!riskOnly;draw()};
 [...$('levels').children].forEach((b,i)=>b.onclick=()=>state&&setLevel(i+1));const leaveFocus=()=>{const id=focus?.id;closeDetail();if(stacked()){board.scrollIntoView();nearTask(plan?.tasks.get(id))}};$('leaveFocus').onclick=leaveFocus;viewport.addEventListener('click',e=>{if(focus&&!e.target.closest('.t-task'))leaveFocus();else if(held&&!e.target.closest('.t-task'))holdLinks(null)});$('taskInfo').onclick=()=>globalThis.scrollTo({top:0,behavior:'smooth'});$('today').onclick=()=>state&&showDay(today());
 // 글쇠나 스크롤 막대로 움직여도 고른 작업을 벗어나지 않는다. 손가락으로 끄는 태블릿은 직접 받아 처리한다.
 viewport.addEventListener('scroll',holdFocus);

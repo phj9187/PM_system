@@ -35,7 +35,7 @@ header{position:sticky;top:0;z-index:30;min-height:56px;background:var(--b-fffff
 .toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:9px 14px;background:var(--bg);border-bottom:1px solid var(--line)}
 .sides{display:flex;gap:4px 10px;flex-wrap:wrap;font-size:12px;font-weight:600;color:var(--text);min-width:0}.side{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}.sides b{font-weight:700}.g0{color:var(--t-282a2d)}.g1{color:var(--sky)}.g2{color:var(--t-7e22ce)}.g3{color:var(--t-0f766e)}.g4{color:var(--t-9d174d)}.g5,.k5{color:var(--t-475569)}.k0{color:var(--t-0f766e)}.k1{color:var(--t-9d174d)}.k2{color:var(--t-854d0e)}.k3{color:var(--t-1e40af)}.k4{color:var(--t-4d7c0f)}
 .toolbar button{padding:5px 10px;font-size:12px}.zoom{display:flex;align-items:center;gap:4px;font-size:12px}
-.viewport{flex:1;min-height:0;overflow:auto;position:relative;cursor:grab;scrollbar-width:thin}.viewport.dragging{cursor:grabbing;user-select:none}
+.viewport{flex:1;min-height:0;overflow:auto;position:relative;cursor:grab;scrollbar-width:none}.viewport::-webkit-scrollbar{display:none}.viewport.dragging{cursor:grabbing;user-select:none}
 .world{position:relative}
 .ruler{position:sticky;left:0;z-index:12;height:100%;background:var(--b-ffffffe0);pointer-events:none}
 .tick{position:absolute;left:12px;font-size:10.5px;line-height:15px;color:var(--t-5f636e);white-space:nowrap}.tick.major{color:var(--t-334155);font-weight:600}
@@ -138,7 +138,6 @@ body{background:var(--b-f6f7f9);word-break:keep-all}
 .ico{width:1.15em;height:1.15em;vertical-align:-.2em;margin-right:4px;flex-shrink:0}.pin .ico{margin-right:3px}.pin.icon .ico{margin:0;width:14px;height:14px;vertical-align:-3px}
 .toolbar .goal-pill{border-radius:99px;padding:2px 10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.goal-pill[aria-pressed=true]{background:var(--b-f1f2f7);border-color:var(--l-b7b9bd)}.goal-pill[aria-pressed=false]{background:var(--b-ffffff);border-style:dashed;color:var(--muted);text-decoration:line-through}
 #focusRisk{margin-right:auto;color:var(--rose)}#focusRisk[aria-pressed=true]{background:var(--b-b91c1c);border-color:var(--l-b91c1c);color:var(--t-ffffff)}
-.nudges{position:sticky;bottom:calc(68px + env(safe-area-inset-bottom));z-index:18;display:flex;justify-content:space-between;padding:0 8px 8px;pointer-events:none}.nudges button{pointer-events:auto;padding:6px 11px;font-size:12px;box-shadow:0 2px 8px var(--s-0f172a1f)}
 .ico+span::before{content:"\2060"}
 @media(max-width:859px){.wide{display:none}.toolbar{padding:8px 10px;gap:7px 8px}.toolbar .goal-pill{max-width:120px}.toolbar #sides{order:1;width:100%;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;padding:1px}#sides>*,#sides .side{flex:none;flex-wrap:nowrap}.toolbar>.row{order:2}}
 .world.overview.narrow .task{padding:3px 4px;border-left-width:3px}.world.overview.narrow .task b{font-size:11.5px}.world.overview.narrow .task .ico{width:11px;height:11px;margin-right:2px;vertical-align:-1px}
@@ -226,7 +225,6 @@ body{background:var(--b-f6f7f9);word-break:keep-all}
 
 /* ── 목록형 타임라인 */
 .viewport.dragging{cursor:grabbing}@media(max-width:859px){#viewport{touch-action:pan-x pan-y}.toolbar .levels button{padding:3px 4px;font-size:12px}}
-.nudges{position:absolute!important;left:0;right:0;bottom:0;pointer-events:none}.nudges button{pointer-events:auto}
 #dashboardView .toolbar,#missionView .toolbar{background:var(--b-ffffff)}#dashboardView .board,#missionView .board{border-radius:12px;box-shadow:none}
 .rows{position:relative;font-size:13px;color:var(--t-1f2430);background:var(--b-ffffff)}
 .r-head{position:sticky;top:0;height:44px;z-index:14;background:var(--b-ffffff);border-bottom:1px solid var(--l-e9eaec)}
@@ -280,7 +278,7 @@ body{background:var(--b-f6f7f9);word-break:keep-all}
 /* 내 임무: 고른 작업만 또렷하게, 다른 사람의 작업을 거치는 연결은 점선 */
 .dep.passing .wire{stroke-dasharray:5 5}.tree.focus :is(.t-task,.t-tail,.dep,.dep-stop):not(.picked){opacity:.1}.tree.focus .t-task:not(.picked){pointer-events:none}.tree.focus .t-task:not(.picked):focus-visible{opacity:.5}
 .board.focused :is(#levels,#focusRisk,#levelNote){display:none}#mineNote{padding-top:0}
-.board.focused .toolbar .row{margin-left:auto}.board.focused #nudges{display:none}
+.board.focused .toolbar .row{margin-left:auto}
 #leaveFocus{display:none}.board.focused #leaveFocus{display:inline-flex}.tree.focus .near:not(.picked){opacity:.42}
 @media(min-width:860px){.peek-row{flex-wrap:nowrap}}
 .t-task{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#taskInfo{display:none}
