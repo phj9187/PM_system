@@ -19,7 +19,7 @@ header{position:sticky;top:0;z-index:30;min-height:56px;background:var(--b-fffff
 /* 프로젝트 안에서는 로고가 ‘내 프로젝트’로 가는 버튼이다. 커서를 올리면 화살표와 글자로 바뀌고, 커서가 없는 휴대폰에서는 늘 그 모습이다. */
 .brand{border:1px solid transparent;padding:4px 10px 4px 5px;margin-left:-6px}.swap{display:grid;place-items:center}.swap>*{grid-area:1/1;transition:opacity .15s}.name.swap{justify-items:start}.swap>:last-child{opacity:0}
 .in-project .brand:is(:hover,:focus-visible){border-color:var(--l-d3d4d6);background:var(--b-f6f7f9)}.in-project .brand:is(:hover,:focus-visible) .swap>:first-child{opacity:0}.in-project .brand:is(:hover,:focus-visible) .swap>:last-child{opacity:1}
-.logo{width:28px;height:28px;color:var(--ink);display:grid;place-items:center}.mark{width:26px;height:26px;fill:currentColor}.mark-first{fill:#e07a14}:root[data-look=dark] .mark-first{fill:#f59a35}
+.logo{width:28px;height:28px;color:#17181b;display:grid;place-items:center}.mark{width:26px;height:26px;fill:currentColor}.mark-first{fill:#e07a14}:root[data-look=dark] .logo{color:#f4f4f6}:root[data-look=dark] .mark-first{fill:#f59a35}
 .crumb{font-weight:600;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.crumb:empty{display:none}
 .back{padding:5px 10px;font-size:12px}
 .chip{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:3px 10px;font-size:12px;font-weight:600;white-space:nowrap;background:var(--soft)}
