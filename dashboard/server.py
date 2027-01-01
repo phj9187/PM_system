@@ -26,7 +26,7 @@ STATUSES = ('예정', '진행 중', '완료', '차단')
 PUBLIC_FILES = {'manifest.webmanifest': 'application/manifest+json; charset=utf-8',
                 'sw.js': 'text/javascript; charset=utf-8',
                 'cloud.js': 'text/javascript; charset=utf-8',
-                'icon.svg': 'image/svg+xml'}
+                'icon.svg': 'image/svg+xml', 'icon-180.png': 'image/png'}
 # 접속 키가 있어야 여는 앱 화면 파일.
 APP_FILES = {'app.js': 'text/javascript; charset=utf-8', 'features.js': 'text/javascript; charset=utf-8',
              'timeline.js': 'text/javascript; charset=utf-8', 'look.js': 'text/javascript; charset=utf-8',

@@ -81,6 +81,7 @@ class DashboardTests(unittest.TestCase):
             self.assertIn('serviceWorker',client.open(base+'/app.js').read().decode())
             self.assertIn("'/api/'",urllib.request.urlopen(base+'/sw.js').read().decode())
             self.assertIn('image/svg+xml',urllib.request.urlopen(base+'/icon.svg').headers['Content-Type'])
+            self.assertEqual('image/png',urllib.request.urlopen(base+'/icon-180.png').headers['Content-Type'])
             # 이전 단일 파일이 없으면 프로젝트 목록은 비어 있고, 새 프로젝트를 만들어 편집한다.
             self.assertEqual(json.load(client.open(base+'/api/projects')),[])
             post=lambda path,body: client.open(urllib.request.Request(base+path,json.dumps(body).encode(),
