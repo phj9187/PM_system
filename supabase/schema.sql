@@ -81,6 +81,20 @@ create table if not exists public.project_discord (
   syncing_until timestamptz
 );
 
+alter table public.project_discord add column if not exists notice_error text not null default '';
+
+-- 연결한 채널로 보낼 알림(막힘 보고, 결정 요청). 내용은 적지 않고 무엇이 생겼는지만 적어 두며, 보내면 지운다.
+create table if not exists private.notices (
+  id bigint generated always as identity primary key,
+  project_id uuid not null references public.projects (id) on delete cascade,
+  kind text not null check (kind in ('blocked', 'decision')),
+  item_id text not null,
+  made_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  locked_until timestamptz,
+  unique (project_id, kind, item_id)
+);
+
 -- Gemini가 대화에서 찾은 제안. 사람이 추가하거나 거절해야 대시보드가 바뀐다.
 create table if not exists public.proposals (
   id uuid primary key default gen_random_uuid(),
@@ -465,7 +479,7 @@ begin
 end;
 $$;
 
--- 아래 네 함수는 수집 기능(discord-sync)만 부른다. 로그인한 사람에게는 권한을 주지 않는다.
+-- 아래 네 함수와 notice_begin, notice_finish는 수집 기능(discord-sync)만 부른다. 로그인한 사람에게는 권한을 주지 않는다.
 create or replace function public.check_cron_secret(p_secret text) returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from private.settings s where s.name = 'cron_secret' and s.value = p_secret);
@@ -533,6 +547,99 @@ begin
 end;
 $$;
 
+-- Discord 알림 ---------------------------------------------------------------
+-- 저장할 때 새로 막힌 작업과 새 결정 요청을 찾아 알림 목록에 넣는다. 채널을 연결한 프로젝트만 한다.
+create or replace function private.find_notices() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not exists (select 1 from public.project_discord d where d.project_id = new.id) then return null; end if;
+  insert into private.notices (project_id, kind, item_id, made_by)
+    select new.id, 'blocked', t->>'id', new.updated_by from jsonb_array_elements(new.state->'tasks') t
+     where t->>'status' = '차단' and not exists (
+       select 1 from jsonb_array_elements(old.state->'tasks') o where o->>'id' = t->>'id' and o->>'status' = '차단')
+    union
+    select new.id, 'decision', d->>'id', new.updated_by from jsonb_array_elements(new.state->'decisions') d
+     where d->'done' = 'false' and not exists (
+       select 1 from jsonb_array_elements(old.state->'decisions') o where o->>'id' = d->>'id')
+    on conflict (project_id, kind, item_id) do nothing;
+  return null;
+end;
+$$;
+
+create or replace trigger pm_find_notices after update of state on public.projects
+  for each row when (old.state is distinct from new.state) execute function private.find_notices();
+
+-- 보낼 알림을 골라 지금 상태로 내용을 채운다. 그사이 풀리거나 정해진 것은 보내지 않는다.
+-- 부를 사람: 막힘은 작업 담당자와 팀장, 결정은 결정할 사람(없거나 계정과 연결되지 않았으면 팀장). 직접 올린 사람은 부르지 않는다.
+create or replace function public.notice_begin() returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  picked bigint[];
+  n record;
+  item jsonb;
+  who text;
+  uids uuid[];
+  result jsonb := '[]';
+begin
+  delete from private.notices x
+   where (x.locked_until is null or x.locked_until < now())
+     and (x.created_at < now() - interval '1 day'
+          or not exists (select 1 from public.project_discord d where d.project_id = x.project_id));
+  with due as (
+    select x.id from private.notices x where x.locked_until is null or x.locked_until < now()
+     order by x.id limit 50 for update skip locked),
+  claimed as (
+    update private.notices x set locked_until = now() + interval '2 minutes' from due where x.id = due.id returning x.id)
+  select array_agg(c.id) into picked from claimed c;
+  for n in
+    select x.*, d.channel_id, p.state from private.notices x
+      join public.project_discord d on d.project_id = x.project_id
+      join public.projects p on p.id = x.project_id
+     where x.id = any (picked) order by x.id
+  loop
+    item := null;
+    if n.kind = 'blocked' then
+      select t into item from jsonb_array_elements(n.state->'tasks') t where t->>'id' = n.item_id and t->>'status' = '차단' limit 1;
+      who := item->>'owner';
+    else
+      select d into item from jsonb_array_elements(n.state->'decisions') d where d->>'id' = n.item_id and d->'done' = 'false' limit 1;
+      who := item->>'to';
+    end if;
+    if item is null then
+      delete from private.notices x where x.id = n.id;
+      continue;
+    end if;
+    select coalesce(array_agg(distinct x.user_id), '{}') into uids from public.project_names x
+     where x.project_id = n.project_id and x.name in (select btrim(w) from unnest(string_to_array(who, ',')) w);
+    if n.kind = 'blocked' or uids = '{}' then
+      uids := uids || array(select m.user_id from public.project_members m where m.project_id = n.project_id and m.role = 'owner');
+    end if;
+    result := result || jsonb_build_array(jsonb_build_object(
+      'id', n.id, 'project_id', n.project_id, 'channel_id', n.channel_id, 'project', n.state->'project'->>'title',
+      'kind', n.kind, 'title', item->>'title', 'who', coalesce(who, ''),
+      'reason', coalesce(case when n.kind = 'blocked' then item->'block'->>'reason' else item->>'note' end, ''),
+      'due', case when n.kind = 'decision' then item->>'due' else '' end,
+      'by', coalesce((select p.name from public.profiles p where p.id = n.made_by), ''),
+      'mentions', coalesce((select jsonb_agg(distinct i.provider_id) from auth.identities i
+                             where i.user_id = any (uids) and i.provider = 'discord' and i.user_id is distinct from n.made_by), '[]')));
+  end loop;
+  return result;
+end;
+$$;
+
+-- 보낸 알림은 지우고, 못 보낸 것은 5분 뒤 다시 보낼 수 있게 두며 이유를 남긴다. 하루가 지나면 버린다.
+create or replace function public.notice_finish(p_id uuid, p_ids bigint[], p_error text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if p_error = '' then
+    delete from private.notices x where x.project_id = p_id and x.id = any (p_ids);
+  else
+    update private.notices x set locked_until = now() + interval '5 minutes' where x.project_id = p_id and x.id = any (p_ids);
+  end if;
+  update public.project_discord d set notice_error = left(p_error, 300) where d.project_id = p_id;
+end;
+$$;
+
 -- 행 단위 권한 -------------------------------------------------------------
 alter table public.profiles enable row level security;
 alter table public.projects enable row level security;
@@ -543,6 +650,7 @@ alter table public.project_history enable row level security;
 alter table public.project_discord enable row level security;
 alter table public.proposals enable row level security;
 alter table private.settings enable row level security;
+alter table private.notices enable row level security;
 
 drop policy if exists "나와 같은 프로젝트 사람 보기" on public.profiles;
 create policy "나와 같은 프로젝트 사람 보기" on public.profiles for select to authenticated
@@ -572,7 +680,7 @@ revoke all on public.profiles, public.projects, public.project_members, public.p
 grant select on public.profiles, public.projects, public.project_members, public.project_names, public.project_invites, public.project_history,
   public.project_discord, public.proposals
   to authenticated;
-revoke all on private.settings from public, anon, authenticated;
+revoke all on private.settings, private.notices from public, anon, authenticated;
 grant update (name) on public.profiles to authenticated;
 
 revoke all on all functions in schema private from public, anon, authenticated;
@@ -590,9 +698,11 @@ revoke all on function public.my_discord_access(uuid), public.unlink_discord(uui
 grant execute on function public.my_discord_access(uuid), public.unlink_discord(uuid), public.accept_proposal(uuid, jsonb),
   public.close_proposal(uuid) to authenticated;
 revoke all on function public.check_cron_secret(text), public.link_discord(uuid, uuid, text, text, text),
-  public.sync_begin(uuid), public.sync_finish(uuid, text, text, jsonb, text) from public, anon, authenticated;
+  public.sync_begin(uuid), public.sync_finish(uuid, text, text, jsonb, text),
+  public.notice_begin(), public.notice_finish(uuid, bigint[], text) from public, anon, authenticated;
 grant execute on function public.check_cron_secret(text), public.link_discord(uuid, uuid, text, text, text),
-  public.sync_begin(uuid), public.sync_finish(uuid, text, text, jsonb, text) to service_role;
+  public.sync_begin(uuid), public.sync_finish(uuid, text, text, jsonb, text),
+  public.notice_begin(), public.notice_finish(uuid, bigint[], text) to service_role;
 
 commit;
 notify pgrst, 'reload schema';

@@ -113,10 +113,10 @@ globalThis.PMCloud=(()=>{
   // Discord 제안함. 채널 연결과 수집은 Supabase의 discord-sync 기능이, 추가·거절은 데이터베이스 함수가 처리한다.
   async function inbox(id){
     const [link,rows]=await Promise.all([
-      client.from('project_discord').select('channel_id,channel_name,last_sync,last_error,syncing_until').eq('project_id',id).maybeSingle(),
+      client.from('project_discord').select('channel_id,channel_name,last_sync,last_error,notice_error,syncing_until').eq('project_id',id).maybeSingle(),
       client.from('proposals').select('id,kind,status,title,fields,evidence,decided_at').eq('project_id',id).order('created_at',{ascending:false}).limit(300)]);
     const d=unwrap(link)||{},all=unwrap(rows).reverse(),handled=c=>c.status==='proposed'?'':c.decided_at||'';
-    return {discord_ready:true,channel_id:d.channel_id||'',channel_name:d.channel_name||'',last_sync:d.last_sync||'',last_error:d.last_error||'',
+    return {discord_ready:true,channel_id:d.channel_id||'',channel_name:d.channel_name||'',last_sync:d.last_sync||'',last_error:d.last_error||'',notice_error:d.notice_error||'',
       syncing:!!d.syncing_until&&Date.parse(d.syncing_until)>Date.now(),
       candidates:all.filter(c=>c.kind!=='conflict').sort((a,b)=>handled(a).localeCompare(handled(b))),
       conflicts:all.filter(c=>c.kind==='conflict').map(c=>({id:c.id,status:c.status,summary:c.title,evidence:c.evidence}))};

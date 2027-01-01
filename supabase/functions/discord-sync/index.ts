@@ -1,7 +1,8 @@
 // Discord 대화에서 새 목표·작업을 찾아 제안함에 넣는 Supabase Edge Function.
 //
 // 흐름: 연결된 채널의 새 메시지 → Gemini 정리 → 검사 → proposals 표(제안). 대시보드는 사람이 '추가'를 눌러야 바뀐다.
-// 부르는 쪽: 앱(link·sync, 로그인한 사람)과 10분마다 도는 예약 작업(cron).
+// 알림: 막힘 보고·결정 요청이 저장되면 데이터베이스가 부르고(notify), 연결한 채널에서 담당자를 @로 부른다.
+// 부르는 쪽: 앱(link·sync, 로그인한 사람), 10분마다 도는 예약 작업(cron)과 데이터베이스(notify).
 // 비밀 값 DISCORD_BOT_TOKEN, GEMINI_API_KEY는 Supabase의 Edge Function Secrets에서만 읽고 로그·응답에 넣지 않는다.
 // 대화 원문은 저장하지 않는다. 외부 라이브러리 없이 한 파일로 두어 Supabase 화면에 그대로 붙여 넣을 수 있다.
 
@@ -11,6 +12,7 @@ const GEMINI = 'https://generativelanguage.googleapis.com/v1beta/models/';
 const MODELS = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 const FIRST_MESSAGES = 300; // 처음 연결했을 때 읽는 최근 메시지 수
 const NEXT_MESSAGES = 500; // 그다음부터 한 번에 읽는 최대 수. 남은 것은 다음 차례에 읽는다.
+const APP_URL = 'https://phj9187.github.io/PM_system/'; // 알림에 붙이는 앱 주소. APP_URL 값을 넣으면 그것을 쓴다.
 const MODEL_TIMEOUT = 40_000; // 무료 요금제는 한 번에 150초까지만 실행된다.
 const READABLE = [0, 5, 10, 11]; // 텍스트·공지 채널과 공개 스레드
 
@@ -100,6 +102,39 @@ export function validate(data: any, messages: any[], items: any[], known: any[])
   return out;
 }
 
+// 앱에 적힌 글이 Discord에서 꾸밈·호출로 바뀌지 않게 한다.
+const plain = (v: unknown, max: number) => {
+  const s = (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim();
+  return (s.length > max ? s.slice(0, max - 1) + '…' : s).replace(/[\\*_~`|<>\[\]#@]/g, '\\$&');
+};
+
+// 한 프로젝트의 알림을 메시지 하나로 묶는다. 실제로 호출되는 사람은 users에 든 사람뿐이다.
+export function noticeMessage(notices: any[], url: string) {
+  const users = new Set<string>(), blocks: string[] = [];
+  let size = 0;
+  for (const n of notices) {
+    const mentions = (n.mentions as string[]).slice(0, 10), blocked = n.kind === 'blocked', lines = [];
+    const people = plain(n.who, 80);
+    lines.push(`${blocked ? '🚨 **막혔어요**' : '❓ **결정이 필요해요**'} · ${plain(n.title, 120)}`);
+    lines.push([
+      blocked ? `담당 ${people || '미정'}` : `결정할 사람 ${people || '팀장'}`,
+      !blocked && n.due && `${Number(n.due.slice(5, 7))}/${Number(n.due.slice(8, 10))}까지`,
+      n.by && `올린 사람 ${plain(n.by, 40)}`,
+    ].filter(Boolean).join(' · '));
+    if (n.reason) lines.push(`> ${plain(n.reason, 250)}`);
+    if (mentions.length) lines.push(`${mentions.map((id) => `<@${id}>`).join(' ')} 확인해 주세요.`);
+    const block = lines.join('\n');
+    if (blocks.length && size + block.length > 1500) break; // Discord 메시지는 2,000자까지다.
+    blocks.push(block);
+    size += block.length + 2;
+    mentions.forEach((id) => users.add(id));
+  }
+  const rest = notices.length - blocks.length;
+  if (rest) blocks.push(`그 밖에 ${rest}건이 더 있습니다.`);
+  blocks.push(`${plain(notices[0].project, 80)} · <${url}#${notices[0].project_id}/home>`);
+  return { content: blocks.join('\n\n'), allowed_mentions: { parse: [], users: [...users] } };
+}
+
 // Discord가 정한 순서(서버 기본 → 역할 → 채널의 전체·역할·개인 설정)로 채널을 볼 수 있는지 계산한다.
 export function canView(guild: any, member: any, channel: any) {
   const VIEW = 1n << 10n, READ = 1n << 16n, ADMIN = 1n << 3n;
@@ -142,21 +177,26 @@ export function createHandler(env: (name: string) => string | undefined, fetcher
     return body ? JSON.parse(body) : null;
   }
 
-  async function discord(path: string, retries = 2): Promise<any> {
+  // body가 있으면 글을 올리고, 없으면 읽는다.
+  async function discord(path: string, body?: unknown, retries = 2): Promise<any> {
+    const headers: Record<string, string> = { Authorization: `Bot ${need('DISCORD_BOT_TOKEN')}`, 'User-Agent': 'DiscordBot (flowboard, 1.0)' };
+    if (body) headers['Content-Type'] = 'application/json';
     const r = await fetcher(DISCORD + path, {
-      headers: { Authorization: `Bot ${need('DISCORD_BOT_TOKEN')}`, 'User-Agent': 'DiscordBot (flowboard, 1.0)' },
+      ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}), headers,
       signal: AbortSignal.timeout(20_000),
     });
     if (r.status === 429 && retries > 0) {
       const wait = Number((await r.json().catch(() => ({}))).retry_after) || 1;
       await new Promise((ok) => setTimeout(ok, Math.min(wait, 10) * 1000));
-      return discord(path, retries - 1);
+      return discord(path, body, retries - 1);
     }
     if (r.ok) return r.json();
     await r.body?.cancel();
     if (r.status === 401) throw new UserError('Discord Bot 토큰이 올바르지 않습니다. DISCORD_BOT_TOKEN을 확인하세요.');
     if (r.status === 403 || r.status === 404) {
-      throw Object.assign(new UserError('Bot이 이 채널을 볼 수 없습니다. 채널 ID와 Bot의 채널 권한을 확인하세요.'), { missing: true });
+      throw Object.assign(new UserError(body
+        ? 'Bot이 이 채널에 글을 쓸 수 없습니다. Discord에서 Bot의 메시지 보내기 권한을 확인하세요.'
+        : 'Bot이 이 채널을 볼 수 없습니다. 채널 ID와 Bot의 채널 권한을 확인하세요.'), { missing: true });
     }
     throw new UserError(`Discord가 응답하지 않습니다 (HTTP ${r.status}). 잠시 후 다시 시도하세요.`);
   }
@@ -262,6 +302,27 @@ export function createHandler(env: (name: string) => string | undefined, fetcher
     return jobs.length;
   }
 
+  async function notifyOne(notices: any[]) {
+    let error = '';
+    try {
+      await discord(`/channels/${notices[0].channel_id}/messages`, noticeMessage(notices, env('APP_URL') || APP_URL));
+    } catch (e) {
+      error = e instanceof UserError ? e.message : 'Discord로 알림을 보내지 못했습니다. 잠시 후 다시 보냅니다.';
+      console.error('notice failed', e instanceof UserError ? e.message : (e as Error)?.name);
+    }
+    await rpc('notice_finish', { p_id: notices[0].project_id, p_ids: notices.map((n) => n.id), p_error: error });
+  }
+
+  async function sendNotices() {
+    try {
+      const groups = new Map<string, any[]>();
+      for (const n of await rpc('notice_begin', {})) groups.set(n.project_id, [...(groups.get(n.project_id) ?? []), n]);
+      await Promise.allSettled([...groups.values()].map(notifyOne));
+    } catch (e) {
+      console.error('notices failed', (e as Error)?.message);
+    }
+  }
+
   async function link(projectId: string, who: any, channelId: string) {
     if (!who.owner) throw new UserError('팀장만 채널 연결을 바꿀 수 있습니다.');
     if (!/^\d{5,25}$/.test(channelId)) throw new UserError('Discord 채널 ID는 숫자만 입력하세요.');
@@ -285,7 +346,9 @@ export function createHandler(env: (name: string) => string | undefined, fetcher
       const cron = req.headers.get('x-cron-secret');
       if (cron) {
         if (!(await rpc('check_cron_secret', { p_secret: cron }))) return reply({ error: '권한이 없습니다.' }, 401);
-        return reply({ started: await startSync(null) });
+        background(sendNotices());
+        const { action } = await req.json().catch(() => ({}));
+        return reply({ started: action === 'notify' ? 0 : await startSync(null) });
       }
       const token = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
       if (token.split('.').length !== 3) return reply({ error: '로그인이 필요합니다.' }, 401);
