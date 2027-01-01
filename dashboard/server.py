@@ -33,7 +33,7 @@ APP_FILES = {'app.js': 'text/javascript; charset=utf-8', 'features.js': 'text/ja
              'style.css': 'text/css; charset=utf-8'}
 
 EXTRAS = {'goals': {'parts': list, 'rules': list},
-          'tasks': {'also': list, 'size': str, 'block': dict, 'ask': dict, 'doneAt': str},
+          'tasks': {'also': list, 'teams': list, 'size': str, 'block': dict, 'ask': dict, 'doneAt': str},
           'decisions': {'options': list, 'task': str, 'by': str, 'to': str, 'chosen': str, 'doneAt': str}}
 
 

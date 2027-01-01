@@ -22,7 +22,7 @@ for(const k of ['title','purpose','success'])text(s.project[k],3000,k==='title')
 const ids=new Set();for(const kind of ['goals','tasks','decisions']){if(!Array.isArray(s[kind])||s[kind].length>500)throw new Error('항목은 종류별 500개까지 저장할 수 있습니다.');for(const item of s[kind]){if(!item||typeof item!=='object')throw new Error('항목 형식이 올바르지 않습니다.');text(item.id,100,true);text(item.title,200,true);text(item.note??'');if(ids.has(item.id))throw new Error('중복된 항목 ID입니다.');ids.add(item.id);if(kind==='tasks'){dates(item);text(item.owner??'',500);if(!Object.hasOwn(colors,item.status))throw new Error('작업 상태가 올바르지 않습니다.');const steps=item.steps??[];if(!Array.isArray(steps)||steps.length>50)throw new Error('세부 계획은 작업마다 50개까지 저장할 수 있습니다.');for(const s of steps){if(!s||typeof s!=='object')throw new Error('세부 계획의 형식이 올바르지 않습니다.');text(s.id,100,true);text(s.title,200,true);dates(s);if(typeof s.done!=='boolean')throw new Error('세부 계획의 완료 상태가 올바르지 않습니다.')}}else{dateValue(item.due);if(typeof item.done!=='boolean')throw new Error('완료 상태가 올바르지 않습니다.')}}}
 const tasks=new Map(s.tasks.map(t=>[t.id,t])),goals=new Set(s.goals.map(g=>g.id));
 const horizon=[day(s.project.start),day(s.project.end),...s.tasks.flatMap(t=>[day(t.start),day(t.end)])];if(Math.max(...horizon)-Math.min(...horizon)>3650)throw new Error('전체 시간 범위는 10년 이내여야 합니다.');
-for(const t of s.tasks){if(t.also!==undefined&&(!Array.isArray(t.also)||t.also.length>50||t.also.some(x=>typeof x!=='string')))throw new Error('앞 작업 목록이 올바르지 않습니다.');if(t.size&&!SIZES[t.size])throw new Error('작업 크기가 올바르지 않습니다.');const seen=new Set(),queue=predsOf(t);while(queue.length){const p=queue.pop();if(!tasks.has(p)||p===t.id)throw new Error('선행 작업이 없거나 순환 관계입니다.');if(seen.has(p))continue;seen.add(p);queue.push(...predsOf(tasks.get(p)))}if(predsOf(t).some(p=>t.start<tasks.get(p).end))throw new Error('후속 작업 시작일은 선행 작업 종료일 이후여야 합니다.');if(t.goal&&!goals.has(t.goal))throw new Error('연결된 목표가 없습니다.')}
+for(const t of s.tasks){if(t.teams!==undefined){if(!Array.isArray(t.teams)||t.teams.length>50)throw new Error('작업의 팀 목록이 올바르지 않습니다.');for(const n of t.teams)text(n,50,true)}if(t.also!==undefined&&(!Array.isArray(t.also)||t.also.length>50||t.also.some(x=>typeof x!=='string')))throw new Error('앞 작업 목록이 올바르지 않습니다.');if(t.size&&!SIZES[t.size])throw new Error('작업 크기가 올바르지 않습니다.');const seen=new Set(),queue=predsOf(t);while(queue.length){const p=queue.pop();if(!tasks.has(p)||p===t.id)throw new Error('선행 작업이 없거나 순환 관계입니다.');if(seen.has(p))continue;seen.add(p);queue.push(...predsOf(tasks.get(p)))}if(predsOf(t).some(p=>t.start<tasks.get(p).end))throw new Error('후속 작업 시작일은 선행 작업 종료일 이후여야 합니다.');if(t.goal&&!goals.has(t.goal))throw new Error('연결된 목표가 없습니다.')}
 return s;
 }
 // 파일 직접 실행 모드: 프로젝트 목록과 프로젝트별 데이터를 이 브라우저에 저장한다.
@@ -69,10 +69,10 @@ function teamShare(goal){ // 이 목표에 참여하는 팀마다 완료 수와 
   const share=new Map();for(const t of state.tasks)if(t.goal===goal.id)for(const k of teamsOfTask(t)){const n=share.get(k)||{done:0,all:0};n.all++;if(t.status==='완료')n.done++;share.set(k,n)}
   return [...share].map(([name,n])=>({name,...n}));
 }
-// 팀은 사람 이름으로 묶는다: project.teams=[{name,members:[이름]}]. 어느 팀에도 없으면 ''(팀 미정)이다.
+// 팀은 project.teams=[{name,members:[이름]}]에 둔다. 사람이 어느 팀에도 없으면 ''(팀 미정)이다.
 const teamsOf=()=>state.project.teams||[];
 const teamOf=t=>{const who=(t.owner||'').trim();return teamsOf().find(x=>who&&x.members.includes(who))?.name||''};
-function joinTeam(teams,person,name){const rest=teams.map(t=>({...t,members:t.members.filter(m=>m!==person)})),into=rest.find(t=>t.name===name);if(into)into.members.push(person);else if(name)rest.push({name,members:[person]});return rest.filter(t=>t.members.length)}
+function joinTeam(teams,person,name){const rest=teams.map(t=>({...t,members:t.members.filter(m=>m!==person)})),into=rest.find(t=>t.name===name);if(into)into.members.push(person);else if(name)rest.push({name,members:[person]});return rest}
 // 가리키거나 고른 작업과 이어진 일만 진하게 둔다. 다시 그리지 않고 표시만 바꿔서 누르던 카드가 바뀌지 않는다.
 function highlight(){
   // 내 임무에서 작업을 고르면 그 작업의 세부 계획에만 눈이 가도록 나머지를 모두 아주 옅게 한다.
@@ -93,9 +93,11 @@ const goalTone=id=>{const i=state.goals.findIndex(g=>g.id===id);return i<0?5:i%5
 function draw(){if(!state||!['dashboard','missions'].includes(currentView()))return;seat();const moved=syncFocus();const risky=issues().length>0;if(!risky)riskOnly=false;$('focusRisk').classList.toggle('hidden',!risky);$('focusRisk').setAttribute('aria-pressed',String(riskOnly));drawLinks(viewport,world,$('sides'),slipped(currentView()==='missions'?missionTasks().tasks:[...state.tasks,...ideas()]));if(survey||redo)return;if(fresh)startSpot();frameFocus(moved);if(moved)turnFocus();else if(focus&&!moving&&mapZ<focus.min*.999){mapZ=focus.min;draw()}}
 const SIZES={'큰':1,'중간':2,'작은':3};
 let fitFor='',fitScale=3,seen=new Set();
-// 담당자 칸에 쉼표로 여러 사람을 적으면 함께하는 작업이 된다. 참여하는 팀은 그 사람들의 팀이다.
+// 담당자 칸에 쉼표로 여러 사람을 적으면 함께하는 작업이 된다.
+// 작업의 팀: 직접 정했으면(task.teams) 그 팀이고, 정하지 않았으면 담당자들의 팀이다.
 const ownersOf=t=>(t.owner||'').split(',').map(s=>s.trim()).filter(Boolean);
-const teamsOfTask=t=>{const names=ownersOf(t);return names.length?[...new Set(names.map(owner=>teamOf({owner})))]:['']};
+const teamsOfTask=t=>{if(t.teams){const own=t.teams.filter(n=>teamsOf().some(x=>x.name===n));return own.length?own:['']}const names=ownersOf(t);return names.length?[...new Set(names.map(owner=>teamOf({owner})))]:['']};
+const teamText=t=>{const list=teamsOfTask(t).filter(Boolean);return list.length>2?list[0]+' 외 '+(list.length-1)+'팀':list.join(', ')};
 // 작업은 앞 작업을 여러 개 가질 수 있다. 첫 번째는 predecessor, 나머지는 also에 둔다.
 const predsOf=t=>[...new Set([t.predecessor,...(t.also||[])].filter(Boolean))];
 // 크기를 정하지 않은 작업은 프로젝트 전체 기간에서 차지하는 비율로 나눈다.
@@ -213,8 +215,8 @@ function renderDetail(){
   if(kind==='tasks'){
     const v=look(item),preds=state.tasks.filter(t=>predsOf(item).includes(t.id)),next=state.tasks.filter(t=>predsOf(t).includes(id)),goal=state.goals.find(g=>g.id===item.goal);
     head.append(marked('span','badge '+v.cls,v.icon,v.label),el('h1','',item.title));
-    fact('담당자',item.owner||'담당 미정',...unlinkedNote(item));if(teamsOfTask(item).length>1)fact('함께하는 팀',teamsOfTask(item).map(k=>k||'팀 미정').join(', '));fact('기간',span(item)+' ('+(day(item.end)-day(item.start)+1)+'일)');
-    fact('크기',sizeOf(item)+' 작업'+(SIZES[item.size]?'':' (기간으로 자동)'));fact('앞 작업',...(preds.length?preds.map(t=>jump('tasks',t)):['없음']));fact('다음 작업',...(next.length?next.map(t=>jump('tasks',t)):['없음']));if(goal)fact('목표',jump('goals',goal));
+    fact('담당자',item.owner||'담당 미정',...unlinkedNote(item));fact('기간',span(item)+' ('+(day(item.end)-day(item.start)+1)+'일)');
+    fact(teamsOfTask(item).length>1?'함께하는 팀':'담당 팀',teamPicks(item));facts.lastChild.className='wide-fact';fact('크기',sizeOf(item)+' 작업'+(SIZES[item.size]?'':' (기간으로 자동)'));fact('앞 작업',...(preds.length?preds.map(t=>jump('tasks',t)):['없음']));fact('다음 작업',...(next.length?next.map(t=>jump('tasks',t)):['없음']));if(goal)fact('목표',jump('goals',goal));
     const seg=el('div','segments');for(const name of Object.keys(colors)){const b=el('button','',named(name));b.dataset.status=name;b.setAttribute('aria-pressed',item.status===name?'true':'false');b.onclick=()=>item.status===name||change('tasks',id,{status:name},'상태를 ‘'+named(name)+'’(으)로 바꿨습니다.');seg.append(b)}
     parts.push(section('상태',seg),planSection(item));
     const after=item.status==='완료'?[]:followers(id);
@@ -249,11 +251,29 @@ function renderInfo(){
   if(!doing.length)$('doingList').append(el('p','muted','진행 중인 작업이 없습니다.'));
   $('todayChip').textContent='오늘 '+md(iso(today()));
 }
+// 작업 상세의 팀 단추. 누르면 바로 저장하고, 여러 팀을 고르면 함께하는 작업이 된다.
+function teamPicks(t){
+  const box=el('div','picks'),now=teamsOfTask(t).filter(Boolean);
+  for(const {name} of teamsOf()){const on=now.includes(name),b=el('button','pick'+(on?' on':''),name);b.setAttribute('aria-pressed',String(on));b.onclick=()=>change('tasks',t.id,{teams:on?now.filter(n=>n!==name):[...now,name]},on?name+'을(를) 이 작업에서 뺐습니다.':name+'에 맡겼습니다.');box.append(b)}
+  const more=el('button','pick',teamsOf().length?'+ 새 팀':'+ 팀 만들기');more.onclick=openTeams;box.append(more);return box;
+}
+// 작업 편집 창의 팀 고르기. 새 팀 이름을 적으면 저장할 때 만들어 이 작업에 맡긴다.
+function teamField(item){
+  const box=el('fieldset','team-field'),row=el('div','picks'),now=teamsOfTask(item).filter(Boolean);box.append(el('legend','','담당 팀 (여러 팀을 고르면 함께하는 작업)'));
+  for(const {name} of teamsOf()){const l=el('label','pick'),i=el('input');i.type='checkbox';i.name='teams';i.value=name;i.checked=now.includes(name);l.append(i,name);row.append(l)}
+  const fresh=el('input');fresh.name='newTeam';fresh.maxLength=50;fresh.placeholder='+ 새 팀 이름';fresh.autocomplete='off';fresh.setAttribute('aria-label','새 팀 이름');row.append(fresh);box.append(row);return box;
+}
+// 손대지 않았으면 직접 정한 것으로 적지 않아서, 담당자를 바꿀 때 팀도 따라 바뀐다.
+function pickedTeams(next,old,picked,fresh){
+  fresh=(fresh||'').trim();const teams=next.project.teams||[];if(fresh&&!teams.some(t=>t.name===fresh))next.project.teams=addTeam(teams,fresh);
+  const list=[...new Set([...picked,fresh].filter(Boolean))],was=old?teamsOfTask(old).filter(Boolean):[];
+  return list.length===was.length&&list.every(n=>was.includes(n))?old?.teams:list;
+}
 function alsoField(id,item){const box=el('details','also'),others=state.tasks.filter(t=>t.id!==id);box.append(el('summary','','함께 끝나야 하는 앞 작업 더 고르기'+(item.also?.length?' ('+item.also.length+'개)':'')));for(const t of others){const l=el('label'),i=el('input');i.type='checkbox';i.name='also';i.value=t.id;i.checked=!!item.also?.includes(t.id);l.append(i,t.title);box.append(l)}if(!others.length)box.append(el('p','muted','아직 다른 작업이 없습니다.'));return box}
 function field(name,title,value,type='text',options=[]){const label=el('label','',title);let input;if(type==='textarea')input=el('textarea');else if(type==='select'){input=el('select');for(const [v,t]of options){const o=el('option','',t);o.value=v;input.append(o)}}else{input=el('input');input.type=type}input.name=name;input.value=value??'';if(name==='title')input.required=true;if(type==='date')input.required=true;if(type==='checkbox')input.checked=!!value;label.append(input);return label}
 function openEditor(kind,id){if(!state)return;const item=kind==='project'?state.project:state[kind].find(x=>x.id===id)||{};editing={kind,id};$('listing').close();$('error').textContent='';$('formTitle').textContent={project:'프로젝트 편집',goals:'목표',tasks:'작업',decisions:'결정 요청'}[kind]+(kind==='project'?'':id?' 편집':' 추가');const f=$('fields');f.replaceChildren();f.append(field('title','제목',item.title));if(kind==='project'){f.append(field('purpose','목적',item.purpose,'textarea'),field('success','성공 조건',item.success,'textarea'))}if(kind==='project'||kind==='tasks'){f.append(field('start','시작일',item.start||iso(today()),'date'),field('end','종료일',item.end||iso(today()+3),'date'))}else f.append(field('due','기한',item.due||iso(today()+7),'date'),field('done','완료 / 결정 완료',item.done,'checkbox'));
-if(kind==='tasks'){const owner=field('owner','담당자 (함께하면 쉼표로 여러 명)',id?item.owner:role()==='owner'?'':me());if(cloudMode)owner.children[0].setAttribute('list','teamNames');f.append(owner,field('status','상태',item.status||'예정','select',Object.keys(colors).map(v=>[v,named(v)])),field('predecessor','선행 작업 (완료 후 시작)',item.predecessor,'select',[['','없음'],...state.tasks.filter(t=>t.id!==id).map(t=>[t.id,t.title])]),alsoField(id,item),field('size','크기 (축소했을 때 보이는 순서)',item.size||'','select',[['','자동 (기간으로 정함)'],['큰','큰 작업 · 항상 보임'],['중간','중간 작업 · 조금 확대하면 보임'],['작은','작은 작업 · 더 확대하면 보임']]),field('goal','목표',item.goal,'select',[['','없음'],...state.goals.map(g=>[g.id,g.title])]));const pred=state.tasks.find(t=>t.id===item.predecessor);if(pred)f.append(el('p','detail-info','선행 작업 종료: '+pred.end+' · '+pred.title))}if(kind!=='project')f.append(field('note',kind==='decisions'?'배경·선택지·관련 의견':'내용·진행 상황',item.note,'textarea'));$('remove').classList.toggle('hidden',!id||kind==='project');$('editor').showModal()}
-$('form').onsubmit=async e=>{e.preventDefault();const next=structuredClone(state),data=Object.fromEntries(new FormData(e.target));for(const name of ['done'])if(e.target.elements[name])data[name]=e.target.elements[name].checked;const {kind,id}=editing;if(kind==='tasks')data.also=new FormData(e.target).getAll('also').filter(x=>x!==data.predecessor);if(kind==='project')next.project={...next.project,...data};else{data.id=id||crypto.randomUUID();const i=next[kind].findIndex(x=>x.id===id);if(i<0)next[kind].push(data);else{const old=next[kind][i];next[kind][i]={...old,...data};if(old.steps?.length)next[kind][i].steps=movedSteps(old,data)}}try{const pushed=kind==='tasks'&&id?pushEdited(next,id):0;await save(next);$('editor').close();toast('저장했습니다.'+(pushed?' 이어진 일 '+pushed+'개도 함께 옮겼습니다.':''))}catch(err){$('error').textContent=err.message}};
+if(kind==='tasks'){const owner=field('owner','담당자 (함께하면 쉼표로 여러 명)',id?item.owner:role()==='owner'?'':me());if(cloudMode)owner.children[0].setAttribute('list','teamNames');f.append(owner,teamField(item),field('status','상태',item.status||'예정','select',Object.keys(colors).map(v=>[v,named(v)])),field('predecessor','선행 작업 (완료 후 시작)',item.predecessor,'select',[['','없음'],...state.tasks.filter(t=>t.id!==id).map(t=>[t.id,t.title])]),alsoField(id,item),field('size','크기 (축소했을 때 보이는 순서)',item.size||'','select',[['','자동 (기간으로 정함)'],['큰','큰 작업 · 항상 보임'],['중간','중간 작업 · 조금 확대하면 보임'],['작은','작은 작업 · 더 확대하면 보임']]),field('goal','목표',item.goal,'select',[['','없음'],...state.goals.map(g=>[g.id,g.title])]));const pred=state.tasks.find(t=>t.id===item.predecessor);if(pred)f.append(el('p','detail-info','선행 작업 종료: '+pred.end+' · '+pred.title))}if(kind!=='project')f.append(field('note',kind==='decisions'?'배경·선택지·관련 의견':'내용·진행 상황',item.note,'textarea'));$('remove').classList.toggle('hidden',!id||kind==='project');$('editor').showModal()}
+$('form').onsubmit=async e=>{e.preventDefault();const next=structuredClone(state),data=Object.fromEntries(new FormData(e.target));for(const name of ['done'])if(e.target.elements[name])data[name]=e.target.elements[name].checked;const {kind,id}=editing;if(kind==='tasks')data.also=new FormData(e.target).getAll('also').filter(x=>x!==data.predecessor);const freshTeam=data.newTeam;delete data.newTeam;delete data.teams;if(kind==='tasks')try{const list=pickedTeams(next,state.tasks.find(t=>t.id===id),new FormData(e.target).getAll('teams'),freshTeam);if(list)data.teams=list}catch(err){return $('error').textContent=err.message}if(kind==='project')next.project={...next.project,...data};else{data.id=id||crypto.randomUUID();const i=next[kind].findIndex(x=>x.id===id);if(i<0)next[kind].push(data);else{const old=next[kind][i];next[kind][i]={...old,...data};if(old.steps?.length)next[kind][i].steps=movedSteps(old,data)}}try{const pushed=kind==='tasks'&&id?pushEdited(next,id):0;await save(next);$('editor').close();toast('저장했습니다.'+(pushed?' 이어진 일 '+pushed+'개도 함께 옮겼습니다.':''))}catch(err){$('error').textContent=err.message}};
 $('remove').onclick=async()=>{const {kind,id}=editing;if(!await sure('이 항목을 삭제할까요? 연결된 목표·선행 작업 참조도 해제됩니다.'))return;const next=structuredClone(state);next[kind]=next[kind].filter(x=>x.id!==id);for(const t of next.tasks){if(kind==='goals'&&t.goal===id)t.goal='';if(kind==='tasks'){if(t.predecessor===id)t.predecessor='';if(t.also)t.also=t.also.filter(x=>x!==id)}}try{await save(next);$('editor').close()}catch(e){$('error').textContent=e.message}};
 function listing(title,items,kind){$('listTitle').textContent=title;$('listItems').replaceChildren();for(const t of items){const row=el('div','list-item');const b=el('button','',(t.done?'완료 · ':'')+t.title+' · '+(t.due||t.end));b.onclick=()=>{$('listing').close();if(kind==='tasks')focusTask(t.id);openDetail(kind,t.id)};row.append(b);$('listItems').append(row)}if(!items.length)$('listItems').append(el('p','muted','해당 항목이 없습니다.'));$('listing').showModal()}
 // 넓은 화면은 타임라인 안에서, 휴대폰은 화면 전체가 스크롤된다.
@@ -329,6 +349,8 @@ $('closeAccount').onclick=()=>$('accountDialog').close();
 // 프로젝트 설정: 팀 채팅 연결과 팀원. 프로젝트 홈에서만 연다.
 function openProjectSettings(){renderGroups();renderNames();$('projectDialog').showModal()}
 $('projectSettings').onclick=openProjectSettings;
+function openTeams(){openProjectSettings();$('groupPanel').scrollIntoView();$('newTeamName').focus()}
+$('homeTeams').onclick=openTeams;
 $('closeProjectSettings').onclick=()=>$('projectDialog').close();
 // 사이드바 바깥을 누르면 닫는다.
 for(const d of [$('accountDialog'),$('projectDialog')])d.onpointerdown=e=>{if(e.target===d&&e.clientX<d.getBoundingClientRect().left)d.close()};
@@ -349,7 +371,7 @@ $('newProjectCancel').onclick=()=>$('newProjectDialog').close();
 async function createProject(title){title=(title||'').trim();if(!title)throw new Error('프로젝트 이름을 입력하세요.');if(projects.some(p=>p.state.project.title.trim()===title))throw new Error('같은 이름의 프로젝트가 이미 있습니다. 다른 이름을 입력하세요.');const created=await request('projects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title})});projects.push(created);await go('home',created.id);return created}
 $('newProjectForm').onsubmit=async e=>{e.preventDefault();try{await createProject($('newProjectTitle').value);$('newProjectDialog').close();toast('프로젝트를 만들었습니다. 목적과 기간은 프로젝트 홈의 편집에서 바꿀 수 있습니다.')}catch(err){$('newProjectError').textContent=err.message}};
 // 처음 시작 창: 두 하위 창(타임라인·개인별 임무)으로 가는 입구와 지금 확인할 일.
-function renderHome(){if(!state)return;const p=state.project;$('homeTitle').textContent=p.title;$('homeMeta').textContent=p.start+' ~ '+p.end;
+function renderHome(){if(!state)return;const p=state.project;$('homeTitle').textContent=p.title;$('homeTeams').textContent=teamsOf().length?'팀 관리':'팀 만들기';$('homeMeta').textContent=p.start+' ~ '+p.end;
 const late=issues(),pending=state.decisions.filter(d=>!d.done);$('dashStats').replaceChildren(stat(state.goals.length,'목표'),stat(state.tasks.length,'작업'));
 const list=members(),saved=savedMember(),who=list.includes(saved)?saved:(list[0]??'');$('missionEntryTitle').textContent=list.length?(who||'담당 미정')+' 님의 임무':'내 임무';$('missionStats').replaceChildren();if(list.length){for(const [title,,items] of missionGroups(who).slice(0,3))$('missionStats').append(stat(items.length,title))}else $('missionStats').append(el('span','','담당자가 지정된 작업이 없습니다'));
 const todo=[...late.map(t=>({kind:'tasks',id:t.id,title:t.title,when:t.end,label:'문제발생'})),...pending.map(d=>({kind:'decisions',id:d.id,title:d.title,when:d.due,label:'결정 대기'}))].sort((a,b)=>a.when.localeCompare(b.when)).slice(0,6);
@@ -436,19 +458,37 @@ async function loadTeam(){
   try{const next=await cloud.team(pid);if(pid===projectId){team=next;renderTeam()}}catch(e){toast(e.message)}
 }
 const inviteUrl=code=>location.origin+location.pathname+'#join/'+code;
-// 팀 나누기: 팀원과 작업 담당자마다 팀 이름을 적는다. 같은 이름을 적으면 같은 팀이다.
+// 팀: 만들고, 이름을 바꾸고, 지우고, 팀원을 넣는다. 한 사람은 한 팀에만 들어간다.
+async function saveTeams(edit,message){
+  document.activeElement?.blur?.();
+  try{const next=structuredClone(state);next.project.teams=edit(next.project.teams||[],next);await save(next);toast(message)}catch(e){toast(e.message)}
+  renderGroups();
+}
+function newTeamName(teams,name,old=''){name=name.trim();if(!name)throw new Error('팀 이름을 적어 주세요.');if(name!==old&&teams.some(t=>t.name===name))throw new Error('같은 이름의 팀이 이미 있습니다: '+name);return name}
+const addTeam=(teams,name)=>[...teams,{name:newTeamName(teams,name),members:[]}];
+// 작업은 팀을 이름으로 가리키므로, 팀 이름을 바꾸거나 지우면 작업에 적힌 이름도 함께 고친다.
+function renameTeam(next,old,name){const teams=next.project.teams||[];name=newTeamName(teams,name,old);for(const t of next.tasks)if(t.teams)t.teams=t.teams.map(x=>x===old?name:x);return teams.map(t=>t.name===old?{...t,name}:t)}
+function dropTeam(next,name){for(const t of next.tasks)if(t.teams?.includes(name)){t.teams=t.teams.filter(x=>x!==name);if(!t.teams.length)delete t.teams}return (next.project.teams||[]).filter(t=>t.name!==name)}
 function renderGroups(){
   if(!state)return;const list=$('groupList'),teams=teamsOf();
-  $('groupNames').replaceChildren(...teams.map(t=>{const o=el('option');o.value=t.name;return o}));
-  if(list.contains?.(document.activeElement))return; // 적는 중에는 다시 그리지 않는다.
-  const people=[...new Set([...(team?.members||[]).map(m=>m.name),...state.tasks.flatMap(ownersOf),...teams.flatMap(t=>t.members)])].filter(Boolean);
-  list.replaceChildren(...people.map(person=>{
-    const row=el('label','group-row'),input=el('input');input.value=teams.find(t=>t.members.includes(person))?.name||'';input.placeholder='팀 미정';input.maxLength=50;input.setAttribute('list','groupNames');
-    input.onchange=async()=>{const next=structuredClone(state);next.project.teams=joinTeam(next.project.teams||[],person,input.value.trim());try{await save(next);toast('팀을 저장했습니다.')}catch(e){toast(e.message)}};
-    row.append(el('span','',person),input);return row;
+  if(list.contains?.(document.activeElement)&&['INPUT','SELECT'].includes(document.activeElement.tagName))return; // 적거나 고르는 중에는 다시 그리지 않는다.
+  const people=[...new Set([...(team?.members||[]).map(m=>m.name),...state.tasks.flatMap(ownersOf),...teams.flatMap(t=>t.members)])].filter(Boolean),teamFor=who=>teams.find(t=>t.members.includes(who))?.name||'';
+  list.replaceChildren(...teams.map(t=>{
+    const card=el('div','team-card'),head=el('div','team-head'),input=el('input'),drop=el('button','danger','삭제'),used=state.tasks.filter(x=>teamsOfTask(x).includes(t.name)).length;
+    input.value=t.name;input.maxLength=50;input.setAttribute('aria-label','팀 이름');input.onchange=()=>saveTeams((_,next)=>renameTeam(next,t.name,input.value),'팀 이름을 바꿨습니다.');
+    drop.type='button';drop.setAttribute('aria-label',t.name+' 삭제');drop.onclick=async()=>{if(await sure('‘'+t.name+'’을(를) 삭제할까요? 작업과 팀원은 그대로 남고, 팀 표시만 사라집니다.'))saveTeams((_,next)=>dropTeam(next,t.name),'팀을 삭제했습니다.')};
+    head.append(input,drop);
+    const row=el('div','picks');
+    for(const who of t.members){const b=el('button','pick on',who+' ×');b.type='button';b.setAttribute('aria-label',who+' 님을 '+t.name+'에서 빼기');b.onclick=()=>saveTeams(all=>joinTeam(all,who,''),who+' 님을 팀에서 뺐습니다.');row.append(b)}
+    const rest=people.filter(who=>!t.members.includes(who));
+    if(rest.length){const pick=el('select','pick');pick.setAttribute('aria-label',t.name+'에 팀원 넣기');for(const [value,label] of [['','+ 팀원 넣기'],...rest.map(who=>[who,who+(teamFor(who)?' (지금 '+teamFor(who)+')':'')])]){const o=el('option','',label);o.value=value;pick.append(o)}
+      pick.onchange=()=>{const who=pick.value;if(who)saveTeams(all=>joinTeam(all,who,t.name),who+' 님을 '+t.name+'에 넣었습니다.')};row.append(pick)}
+    card.append(head,row,el('p','muted',used?'맡은 작업 '+used+'개':'아직 맡은 작업이 없습니다.'));return card;
   }));
-  if(!people.length)list.append(el('p','muted','작업에 담당자를 정하면 여기에 나옵니다.'));
+  if(!teams.length)list.append(el('p','muted','아직 팀이 없습니다. 아래에 이름을 적어 첫 팀을 만드세요.'));
+  const alone=people.filter(who=>!teamFor(who));if(teams.length&&alone.length)list.append(el('p','muted','팀이 없는 사람: '+alone.join(', ')));
 }
+$('newTeamForm').onsubmit=async e=>{e.preventDefault();const input=$('newTeamName'),name=input.value.trim();await saveTeams(all=>addTeam(all,name),'팀을 만들었습니다: '+name);if(teamsOf().some(t=>t.name===name)){input.value='';input.focus()}};
 // 이름 연결: 작업이나 Discord 제안에 적힌 이름 가운데 팀원 계정과 이어지지 않은 것을 보여 주고, 팀장이 누구인지 고른다.
 const unlinked=list=>cloudMode?[...new Set(list)].filter(n=>n&&!cloud.isLinked(projectId,n)):[];
 function unlinkedNote(t){const list=unlinked(ownersOf(t));if(!list.length)return [];const text=list.join(', ')+': 팀원 계정과 연결 안 됨';

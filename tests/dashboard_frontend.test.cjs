@@ -13,7 +13,7 @@ function browser(storage=new Map()){
     const own=x=>{x.forEach(c=>{if(c&&typeof c==='object'){c.parentNode?.remove&&c.parentNode!==n&&(c.parentNode.children=c.parentNode.children.filter(k=>k!==c));c.parentNode=n}});return x};
     const n={tagName:String(tag).toUpperCase(),on,style:{setProperty(){}},classList:{contains:c=>on.has(c)||(n.className||'').split(' ').includes(c),add:c=>on.add(c),remove:c=>on.delete(c),toggle:(c,f=!on.has(c))=>f?on.add(c):on.delete(c)},children:[],
       clientWidth:0,offsetWidth:0,offsetHeight:0,scrollLeft:0,scrollTop:0,isConnected:true,
-      get firstChild(){return n.children[0]},get nextElementSibling(){return n.parentNode?.children[n.parentNode.children.indexOf(n)+1]||null},
+      get firstChild(){return n.children[0]},get lastChild(){return n.children.at(-1)},get nextElementSibling(){return n.parentNode?.children[n.parentNode.children.indexOf(n)+1]||null},
       append(...x){n.children.push(...own(x))},prepend(...x){n.children.unshift(...own(x))},replaceChildren(...x){n.children=own(x)},
       after(...x){n.parentNode?.children.splice(n.parentNode.children.indexOf(n)+1,0,...x);x.forEach(c=>c.parentNode=n.parentNode)},
       remove(){if(n.parentNode)n.parentNode.children=n.parentNode.children.filter(c=>c!==n);n.parentNode=null},
@@ -243,9 +243,26 @@ test('팀은 이름으로 나누고, 함께하는 작업은 참여하는 팀마�
   const app=browser();await settle();await app.open();
   await app.run(`(async()=>{${T};const next=structuredClone(state);let teams=[];for(const [who,name] of [['민수','촬영팀'],['도윤','편집팀'],['지은','기획팀'],['지은','대본팀']])teams=joinTeam(teams,who,name);
     next.project.teams=teams;next.goals=[{id:'g',title:'영상',due:iso(today()+9),done:false,note:''}];next.tasks=[t('답사',0,1,'완료',[],{owner:'민수, 지은',goal:'g'}),t('편집',2,3,'예정',[],{owner:'도윤',goal:'g'})];await save(next)})()`);
-  assert.equal(app.run('JSON.stringify(state.project.teams.map(t=>t.name))'),JSON.stringify(['촬영팀','편집팀','대본팀']));
+  assert.equal(app.run('JSON.stringify(state.project.teams.map(t=>t.name))'),JSON.stringify(['촬영팀','편집팀','기획팀','대본팀']));
   assert.equal(app.run('JSON.stringify(teamShare(state.goals[0]))'),JSON.stringify([{name:'촬영팀',done:1,all:1},{name:'대본팀',done:1,all:1},{name:'편집팀',done:0,all:1}]));
   await assert.rejects(app.run(`(async()=>{const next=structuredClone(state);next.project.teams=[{name:'',members:[]}];await save(next)})()`));
+});
+
+test('팀은 팀원 없이도 만들 수 있고, 작업에 정한 팀이 담당자의 팀보다 먼저다',async()=>{
+  const app=browser();await settle();await app.open();
+  const teams=()=>JSON.parse(app.run('JSON.stringify(state.tasks.map(teamsOfTask))'));
+  await app.run(`(async()=>{${T};const next=structuredClone(state);for(const n of ['촬영팀','편집팀'])next.project.teams=addTeam(next.project.teams||[],n);next.project.teams=joinTeam(next.project.teams,'민수','촬영팀');
+    next.tasks=[t('답사',0,1,'예정',[],{owner:'민수'}),t('자막',0,1,'예정',[],{owner:'민수',teams:['편집팀']}),t('시사회',2,3,'예정',[],{owner:'',teams:['촬영팀','편집팀']})];await save(next)})()`);
+  assert.deepEqual(teams(),[['촬영팀'],['편집팀'],['촬영팀','편집팀']]);
+  assert.throws(()=>app.run(`addTeam(teamsOf(),' 촬영팀 ')`),/같은 이름/);
+  // 편집 창에서 손대지 않은 팀은 담당자를 따라가고, 고른 팀과 새 팀은 작업에 적힌다.
+  assert.equal(app.run(`pickedTeams(structuredClone(state),state.tasks[0],['촬영팀'],'')`),undefined);
+  assert.equal(app.run(`{const n=structuredClone(state),list=pickedTeams(n,state.tasks[0],['촬영팀'],'음향팀');JSON.stringify([list,n.project.teams.map(t=>t.name)])}`),JSON.stringify([['촬영팀','음향팀'],['촬영팀','편집팀','음향팀']]));
+  await app.run(`(async()=>{const next=structuredClone(state);next.project.teams=renameTeam(next,'편집팀','후반팀');await save(next)})()`);
+  assert.deepEqual(teams(),[['촬영팀'],['후반팀'],['촬영팀','후반팀']]);
+  await app.run(`(async()=>{const next=structuredClone(state);next.project.teams=dropTeam(next,'후반팀');await save(next)})()`);
+  assert.deepEqual(teams(),[['촬영팀'],['촬영팀'],['촬영팀']]);assert.equal(app.run(`'teams' in state.tasks[1]`),false);
+  await assert.rejects(app.run(`(async()=>{const next=structuredClone(state);next.tasks[0].teams=[3];await save(next)})()`));
 });
 
 test('앞 작업은 여러 개를 가질 수 있고, 순환하거나 날짜가 앞서면 저장하지 않는다',async()=>{

@@ -37,6 +37,10 @@ class DashboardTests(unittest.TestCase):
         s['project']['teams'][0]['members']=[3]
         with self.assertRaises(ValueError):validate(s)
         del s['project']['teams']
+        a['teams']=['촬영팀']; self.assertEqual(validate(s)['tasks'][0]['teams'], ['촬영팀'])
+        a['teams']='촬영팀'
+        with self.assertRaises(ValueError):validate(s)
+        del a['teams']
         self.assertNotIn('steps', validate(s)['tasks'][0])
         a['steps']=[{'id':'s1','title':'초안','start':a['start'],'end':a['end'],'done':True,'extra':1}]
         self.assertEqual(validate(s)['tasks'][0]['steps'], [{k:v for k,v in a['steps'][0].items() if k!='extra'}])
