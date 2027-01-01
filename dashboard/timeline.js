@@ -39,6 +39,11 @@ function makePlan(all,W,phone,u,lo){
   for(const c of list){const far=links.filter(l=>l.to===c.t.id&&l.via.length).sort((a,b)=>tasks.get(b.from).e-tasks.get(a.from).e),direct=links.some(l=>l.to===c.t.id&&!l.via.length);for(const l of far.slice(direct?0:1))links.splice(links.indexOf(l),1)}
   return {tasks,links:leanLinks(links),wmax,x0,width:left+lanes*lw,levels:[1,z2,z4],open:z3,max:z4*1.7,lo};
 }
+// 연결선을 빨갛게 그릴 까닭. 다음 작업의 시작까지 날이 남아 아직 밀리지 않았어도, 앞 작업에 문제가 있으면 바로 알린다(1-2 사용자).
+function heldBy(before,t,guess){
+  if(t.status==='완료')return '';
+  if(before.some(p=>guess.get(p.id).end>=day((t.plan||t).start)))return '앞 작업이 제때 끝나지 않아 ‘'+t.title+'’의 시작이 밀립니다';
+  return before.some(p=>p.status==='차단'||isLate(p))?'앞 작업에 문제가 있어 ‘'+t.title+'’의 시작이 밀릴 수 있습니다':''}
 // 화살촉(1-2 사용자): '중간'에서 가장 크고, '전체'로 갈수록 작아져 선 끝이 보이며, '세부'로 갈수록 작고 옅어지다 사라진다.
 function tipOf(way,down){
   const [,mid,far]=plan.levels,z=Math.log(mapZ),m=Math.log(mid),near=Math.max(0,Math.min(1,z/m)),t=Math.max(boxG,Math.max(0,Math.min(1,(z-m)/(Math.log(far*.985)-m)))),gone=t*t*(3-2*t),[x,y]=way.at(-1);
@@ -101,12 +106,12 @@ function drawLinks(vp,box,sides,all){
   const ways=new Map(known.map(l=>[l,railWay(l,ports,trackX)]));
   const reach=l=>{const w=ways.get(l),z=w[w.length-1];return Math.hypot(z[0]-w[0][0],z[1]-w[0][1])};
   for(const l of [...known].sort((p,q)=>reach(q)-reach(p))){
-    const a=plan.tasks.get(l.from),b=plan.tasks.get(l.to),pts=ways.get(l),between=l.via.map(id=>state.tasks.find(t=>t.id===id)),red=b.t.status!=='완료'&&[a.t,...between].some(t=>t.status==='차단'||guess.get(t.id).end>=day((b.t.plan||b.t).start)),d=curve(pts);
+    const a=plan.tasks.get(l.from),b=plan.tasks.get(l.to),pts=ways.get(l),between=l.via.map(id=>state.tasks.find(t=>t.id===id)),red=heldBy([a.t,...between],b.t,guess),d=curve(pts);
     const n=svgEl('g',{class:'dep'+(red?' bad':'')+(between.length?' passing':''),fill:'none'});n.append(svgEl('path',{class:'halo',d}),svgEl('path',{class:'wire',d}),tipOf(pts,true));
     // 밀림 표시는 곡선의 가운데에 둔다.
     const wire=n.querySelector('.wire'),long=red?wire.getTotalLength():0,at=long?wire.getPointAtLength(long/2):null,mid=at&&[at.x,at.y];
-    if(mid){const stop=el('div','dep-stop'+(long<26?' short':''));stop.style.cssText=`left:${mid[0]}px;top:${mid[1]}px`;stop.title='앞 작업이 제때 끝나지 않아 ‘'+b.t.title+'’의 시작이 밀립니다';box.append(stop);marks.push({node:stop,ids:[l.from,l.to]})}
-    const tip=svgEl('title',{});tip.textContent=[a.t,...between,b.t].map(t=>t.title+(between.includes(t)?'('+(t.owner||'담당 미정')+')':'')).join(' → ')+(red?' (앞 작업이 제때 끝나지 않아 시작이 밀립니다)':'');n.append(tip);svg.append(n);marks.push({node:n,ids:[l.from,l.to]});
+    if(mid){const stop=el('div','dep-stop'+(long<26?' short':''));stop.style.cssText=`left:${mid[0]}px;top:${mid[1]}px`;stop.title=red;box.append(stop);marks.push({node:stop,ids:[l.from,l.to]})}
+    const tip=svgEl('title',{});tip.textContent=[a.t,...between,b.t].map(t=>t.title+(between.includes(t)?'('+(t.owner||'담당 미정')+')':'')).join(' → ')+(red?' ('+red+')':'');n.append(tip);svg.append(n);marks.push({node:n,ids:[l.from,l.to]});
   }
   seen=shown.size?shown:new Set(['-']);
   if(!all.length){const e=el('div','empty');e.append(el('h2','',currentView()==='missions'?'맡은 작업이 없습니다.':'아직 작업이 없습니다.'),el('p','','작업을 추가하면 기간 막대가 생기고, 앞뒤 작업이 선으로 이어집니다.'));box.append(e)}
@@ -385,12 +390,12 @@ function drawFlat(vp,box,sides,all){
   const trackX=(lane,i)=>lane>=plan.lanes?tops.at(-1)+4+i*5:tops[lane]+[4,-1][i],known=plan.links.filter(l=>ports.has(l.from)&&ports.has(l.to));
   if(survey){const tracks=[];for(let lane=0;lane<=plan.lanes;lane++)for(let i=0;i<(plan.lanes>14?1:2);i++)tracks.push({lane,i});survey.push({known,ports,walls,tracks,trackX});return}
   const ways=new Map(known.map(l=>[l,railWay(l,ports,trackX).map(([a,b])=>[b,a])])),reach=l=>{const w=ways.get(l);return Math.hypot(w.at(-1)[0]-w[0][0],w.at(-1)[1]-w[0][1])};
-  const stopped=new Set(),placed=[],redOf=l=>{const b=plan.tasks.get(l.to);return b.t.status!=='완료'&&[plan.tasks.get(l.from).t,...l.via.map(id=>state.tasks.find(t=>t.id===id))].some(t=>t.status==='차단'||guess.get(t.id).end>=day((b.t.plan||b.t).start))};for(const l of [...known].sort((p,q)=>redOf(p)-redOf(q)||reach(q)-reach(p))){
-    const a=plan.tasks.get(l.from),b=plan.tasks.get(l.to),between=l.via.map(id=>state.tasks.find(t=>t.id===id)),red=b.t.status!=='완료'&&[a.t,...between].some(t=>t.status==='차단'||guess.get(t.id).end>=day((b.t.plan||b.t).start)),d=curve(ways.get(l));
+  const stopped=new Set(),placed=[],redOf=l=>!!heldBy([plan.tasks.get(l.from).t,...l.via.map(id=>state.tasks.find(t=>t.id===id))],plan.tasks.get(l.to).t,guess);for(const l of [...known].sort((p,q)=>redOf(p)-redOf(q)||reach(q)-reach(p))){
+    const a=plan.tasks.get(l.from),b=plan.tasks.get(l.to),between=l.via.map(id=>state.tasks.find(t=>t.id===id)),red=heldBy([a.t,...between],b.t,guess),d=curve(ways.get(l));
     const n=svgEl('g',{class:'dep'+(red?' bad':'')+(between.length?' passing':''),fill:'none'});n.append(svgEl('path',{class:'halo',d}),svgEl('path',{class:'wire',d}),tipOf(ways.get(l)));
     // 표시 자리는 길 위의 점에서 바로 구한다(그림을 되묻지 않아 가볍다). 확대하는 동안에는 선 위의 같은 자리를 지킨다.
-    if(red&&!stopped.has('>'+l.to)){stopped.add('>'+l.to);const pts=sampleWay(ways.get(l)),key=l.from+'>'+l.to,at_=k=>{const [x,y]=pts[Math.round(k*SAMPLES)];return {x,y}},apart=k=>{const q=at_(k);return placed.every(o=>Math.hypot(o.x-q.x,o.y-q.y)>16)},free=k=>{const q=at_(k);return !cards.some(c=>q.x>c.x1-9&&q.x<Math.max(c.tail,c.x1+c.textW-8)+7&&q.y>c.y-7&&q.y<c.barY+FLAT.bar+7)};plan.stopAt??=new Map();if(!moving||!plan.stopAt.has(key))plan.stopAt.set(key,(spots=>spots.find(k=>free(k)&&apart(k))??spots.find(apart)??.5)([.5,.42,.58,.34,.66,.26,.74,.18,.82,.9]));const at=at_(plan.stopAt.get(key));placed.push(at);const stop=el('div','dep-stop'+(reach(l)<22?' short':''));stop.style.cssText=`left:${at.x}px;top:${at.y}px`;stop.title='앞 작업이 제때 끝나지 않아 ‘'+b.t.title+'’의 시작이 밀립니다';box.append(stop);marks.push({node:stop,ids:[l.from,l.to]})}
-    const tip=svgEl('title',{});tip.textContent=[a.t,...between,b.t].map(t=>t.title+(between.includes(t)?'('+(t.owner||'담당 미정')+')':'')).join(' → ')+(red?' (앞 작업이 제때 끝나지 않아 시작이 밀립니다)':'');n.append(tip);svg.append(n);marks.push({node:n,ids:[l.from,l.to]});
+    if(red&&!stopped.has('>'+l.to)){stopped.add('>'+l.to);const pts=sampleWay(ways.get(l)),key=l.from+'>'+l.to,at_=k=>{const [x,y]=pts[Math.round(k*SAMPLES)];return {x,y}},apart=k=>{const q=at_(k);return placed.every(o=>Math.hypot(o.x-q.x,o.y-q.y)>16)},free=k=>{const q=at_(k);return !cards.some(c=>q.x>c.x1-9&&q.x<Math.max(c.tail,c.x1+c.textW-8)+7&&q.y>c.y-7&&q.y<c.barY+FLAT.bar+7)};plan.stopAt??=new Map();if(!moving||!plan.stopAt.has(key))plan.stopAt.set(key,(spots=>spots.find(k=>free(k)&&apart(k))??spots.find(apart)??.5)([.5,.42,.58,.34,.66,.26,.74,.18,.82,.9]));const at=at_(plan.stopAt.get(key));placed.push(at);const stop=el('div','dep-stop'+(reach(l)<22?' short':''));stop.style.cssText=`left:${at.x}px;top:${at.y}px`;stop.title=red;box.append(stop);marks.push({node:stop,ids:[l.from,l.to]})}
+    const tip=svgEl('title',{});tip.textContent=[a.t,...between,b.t].map(t=>t.title+(between.includes(t)?'('+(t.owner||'담당 미정')+')':'')).join(' → ')+(red?' ('+red+')':'');n.append(tip);svg.append(n);marks.push({node:n,ids:[l.from,l.to]});
   }
   seen=shown.size?shown:new Set(['-']);
   if(!all.length){const e=el('div','empty');e.append(el('h2','',currentView()==='missions'?'맡은 작업이 없습니다.':'아직 작업이 없습니다.'),el('p','','작업을 추가하면 기간 막대가 생기고, 앞뒤 작업이 선으로 이어집니다.'));box.append(e)}

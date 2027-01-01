@@ -281,6 +281,14 @@ test('늦은 작업에 이어진 작업은 밀려 보이지만 저장된 날짜�
   assert.equal(app.run(`day(state.tasks[1].start)-today()`),-1);
 });
 
+test('앞 작업에 문제가 있으면 다음 작업까지 날이 남아도 연결선으로 알린다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{${T};const next=structuredClone(state);next.tasks=[t('늦음',-5,-2,'진행 중'),t('다음',3,4,'예정',['늦음']),t('그다음',5,6,'예정',['다음']),t('막힘',0,2,'차단'),t('뒤',5,6,'예정',['막힘'])];await save(next)})()`);
+  const held=(a,b)=>app.run(`heldBy([state.tasks.find(t=>t.id==='${a}')],state.tasks.find(t=>t.id==='${b}'),forecast(state))`);
+  assert.match(held('늦음','다음'),/밀릴 수 있습니다/);assert.match(held('막힘','뒤'),/밀릴 수 있습니다/);assert.equal(held('다음','그다음'),'');
+  await app.run(`change('tasks','늦음',{status:'완료'},'')`);assert.equal(held('늦음','다음'),'');
+});
+
 test('늦은 작업을 완료해도 늦은 기간과 뒤 작업의 밀림이 남는다',async()=>{
   const app=browser();await settle();await app.open();
   const drawn=()=>JSON.parse(app.run(`JSON.stringify(slipped(state.tasks).map(t=>({start:day(t.start)-today(),end:day(t.end)-today(),till:t.till===undefined?null:t.till-today(),slip:t.slip||0,over:t.over||0})))`));
