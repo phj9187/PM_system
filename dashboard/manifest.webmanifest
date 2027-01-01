@@ -1,6 +1,6 @@
 {
-  "name": "플로우보드 의사결정 보조",
-  "short_name": "플로우보드",
+  "name": "Joiner",
+  "short_name": "Joiner",
   "description": "의사결정과 실행·자원관리를 잇는 범용 의사결정 보조 앱",
   "lang": "ko",
   "start_url": "./",

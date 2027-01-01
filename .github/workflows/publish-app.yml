@@ -28,7 +28,7 @@ jobs:
         run: |
           mkdir site
           cd dashboard
-          cp -r index.html app.js cloud.js config.js sw.js manifest.webmanifest icon.svg vendor ../site/
+          cp -r index.html style.css look.js app.js features.js timeline.js cloud.js config.js sw.js manifest.webmanifest icon.svg vendor ../site/
       - if: steps.config.outputs.ready == 'true'
         uses: actions/upload-pages-artifact@v3
         with:

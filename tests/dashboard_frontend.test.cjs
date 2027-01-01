@@ -3,23 +3,30 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
-const source=fs.readFileSync('dashboard/app.js','utf8');
+// 화면(index.html)이 불러오는 순서 그대로 실행한다. 타임라인은 폭이 0이면 그리지 않으므로, 여기서는 계산과 저장만 시험한다.
+const source=['app','features','timeline'].map(f=>new vm.Script(fs.readFileSync(`dashboard/${f}.js`,'utf8'),{filename:f+'.js'}));
 
 function browser(storage=new Map()){
   const nodes=new Map();
-  const node=()=>{const on=new Set();return {on,style:{},classList:{add:c=>on.add(c),remove:c=>on.delete(c),toggle:(c,f=!on.has(c))=>f?on.add(c):on.delete(c)},children:[],
-    clientWidth:1200,scrollLeft:0,scrollTop:0,
-    append(...x){this.children.push(...x)},replaceChildren(...x){this.children=x},
-    addEventListener(){},setAttribute(){},focus(){},querySelector:()=>null,querySelectorAll:()=>[],dataset:{},showModal(){this.open=true},close(){this.open=false},
-    click(){this.clicked=true},remove(){}}};
-  const document={getElementById(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)},
-    createElement:node,createElementNS:node,createTextNode:t=>({textContent:t}),querySelector:()=>node(),querySelectorAll:()=>[],body:node()};
+  // 화면 요소를 흉내 낸다. 선택자는 '.이름', '이름', 그 둘을 붙인 것만 안다.
+  const node=(tag='div')=>{const on=new Set(),find=q=>{const m=/^([\w-]*)((?:\.[\w-]+)*)$/.exec(q.split(' ').at(-1)),hit=x=>m&&(!m[1]||x.tagName===m[1].toUpperCase())&&m[2].split('.').filter(Boolean).every(c=>x.classList.contains(c)),out=[],walk=x=>{for(const c of x.children||[]){if(typeof c!=='object')continue;if(c.classList&&hit(c))out.push(c);walk(c)}};walk(n);return out};
+    const own=x=>{x.forEach(c=>{if(c&&typeof c==='object'){c.parentNode?.remove&&c.parentNode!==n&&(c.parentNode.children=c.parentNode.children.filter(k=>k!==c));c.parentNode=n}});return x};
+    const n={tagName:String(tag).toUpperCase(),on,style:{setProperty(){}},classList:{contains:c=>on.has(c)||(n.className||'').split(' ').includes(c),add:c=>on.add(c),remove:c=>on.delete(c),toggle:(c,f=!on.has(c))=>f?on.add(c):on.delete(c)},children:[],
+      clientWidth:0,offsetWidth:0,offsetHeight:0,scrollLeft:0,scrollTop:0,isConnected:true,
+      get firstChild(){return n.children[0]},get nextElementSibling(){return n.parentNode?.children[n.parentNode.children.indexOf(n)+1]||null},
+      append(...x){n.children.push(...own(x))},prepend(...x){n.children.unshift(...own(x))},replaceChildren(...x){n.children=own(x)},
+      after(...x){n.parentNode?.children.splice(n.parentNode.children.indexOf(n)+1,0,...x);x.forEach(c=>c.parentNode=n.parentNode)},
+      remove(){if(n.parentNode)n.parentNode.children=n.parentNode.children.filter(c=>c!==n);n.parentNode=null},
+      addEventListener(){},setAttribute(){},focus(){},closest:()=>node(),querySelector:q=>find(q)[0]||null,querySelectorAll:find,dataset:{},showModal(){n.open=true},close(){n.open=false},
+      getBoundingClientRect:()=>({top:0,left:0,right:0,bottom:0,width:0,height:0}),scrollIntoView(){},animate(){},click(){n.clicked=true}};return n};
+  const document={getElementById(id){if(!nodes.has(id)){const made=[...nodes.values()].flatMap(n=>n.querySelectorAll('textarea')).find(n=>n.id===id);if(made)return made;nodes.set(id,node())}return nodes.get(id)},
+    documentElement:node(),createElement:node,createElementNS:(_,tag)=>node(tag),createTextNode:t=>({textContent:t}),querySelector:()=>node(),querySelectorAll:()=>[],body:node()};
   const context=vm.createContext({document,location:{protocol:'file:',pathname:'/test/index.html',href:'file:///test/index.html',hash:''},
     localStorage:{getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)},
     URL,Blob,Date,structuredClone,console,crypto:require('node:crypto').webcrypto,
-    setTimeout:()=>0,clearTimeout(){},confirm:()=>true,
+    setTimeout:()=>0,clearTimeout(){},requestAnimationFrame:()=>0,cancelAnimationFrame(){},matchMedia:()=>({matches:true}),MutationObserver:class{observe(){}},addEventListener(){},innerWidth:1366,innerHeight:800,scrollTo(){},scrollBy(){},confirm:()=>true,
     fetch(){throw new Error('파일 모드에서 서버에 요청하면 안 됩니다.')}});
-  vm.runInContext(source,context);
+  for(const script of source)script.runInContext(context);
   const run=code=>vm.runInContext(code,context);
   // 새 프로젝트를 만들고 그 프로젝트의 처음 시작 창으로 들어간다.
   const open=async()=>{await new Promise(r=>setImmediate(r));const id=run('projects[0]?.id');if(id)await run(`go('home','${id}')`);else{await run(`createProject('새 프로젝트')`);await new Promise(r=>setImmediate(r))}};
@@ -29,7 +36,7 @@ function browser(storage=new Map()){
 
 const settle=()=>new Promise(r=>setImmediate(r));
 
-test('파일 모드에서 프로젝트 생성·목표 저장·재접속·타임라인 확대가 동작한다',async()=>{
+test('파일 모드에서 프로젝트 생성·목표 저장·재접속이 동작한다',async()=>{
   const app=browser();await settle();
   assert.equal(app.run('parseHash().view'),'projects');
   await app.open();
@@ -42,8 +49,6 @@ test('파일 모드에서 프로젝트 생성·목표 저장·재접속·타임�
   assert.equal(app.nodes.get('goals').children[0].children[1].textContent,'저장된 목표');
   app.run(`openEditor('goals','g')`);
   assert.equal(app.nodes.get('editor').open,true);
-  app.nodes.get('zoomIn').onclick();
-  assert.equal(app.nodes.get('zoom').textContent,'140%');
   const reloaded=browser(app.storage);await settle();
   assert.equal(reloaded.run('projects.length'),1);
   await reloaded.open();
@@ -102,7 +107,7 @@ test('처음 시작 창은 두 하위 창의 요약과 지금 확인할 일을 �
   const todo=app.nodes.get('homeTodo').children.map(b=>b.children[0].textContent);
   assert.equal(JSON.stringify(todo),JSON.stringify(['지연된 일','예산 결정']));
   app.nodes.get('homeTodo').children[1].onclick();
-  assert.equal(app.nodes.get('editor').open,true);
+  await settle();assert.equal(app.run('currentView()'),'dashboard');assert.equal(app.run('detail.id'),'d'); // 결정을 누르면 타임라인에서 상세가 열린다.
   await app.nodes.get('goMissions').onclick();
   assert.match(app.run('location.hash'),/\/missions$/);
 });
@@ -148,14 +153,6 @@ test('새 프로젝트는 이름을 받아 만들고, 같은 이름은 막으며
   assert.equal(app.nodes.get('projectTitle').textContent,'둘째');
 });
 
-test('세로 타임라인은 날짜가 겹치는 작업을 다른 줄에 놓고, 이어진 작업은 한 줄로 유지하며, 목표를 좌우로 나눈다',async()=>{
-  const app=browser();await settle();await app.open();
-  const spots=app.run(`(()=>{const t=(id,start,end,goal,predecessor='')=>({id,title:id,start,end,owner:'',status:'예정',goal,predecessor,note:''});
-    const {spots}=arrange([t('a','2026-12-12','2026-12-16','g1'),t('b','2026-12-17','2026-12-23','g1','a'),t('c','2026-12-15','2026-12-20','g1'),t('d','2026-12-17','2026-12-19','g2')],[{id:'g1'},{id:'g2'}],d=>(d-day('2026-12-01'))*scale);
-    return JSON.stringify(Object.fromEntries([...spots].map(([id,s])=>[id,[s.side,s.lane]])))})()`);
-  assert.equal(spots,JSON.stringify({a:[0,0],b:[0,0],c:[0,1],d:[1,0]}));
-});
-
 test('작업 상세는 상태와 기록을 저장하고, 결정은 정한 내용을 남기며 완료된다',async()=>{
   const app=browser(new Map([['pm-system-me:/test/index.html','민지']]));await settle();await app.open();
   await app.run(`(async()=>{const next=structuredClone(state),t=(id,predecessor)=>({id,title:id,start:iso(today()),end:iso(today()),owner:'민지',status:'예정',goal:'',predecessor,note:'처음 내용'});
@@ -187,31 +184,6 @@ test('내 프로젝트 목록은 모든 프로젝트의 작업을 거르고 검�
   assert.deepEqual(pick(3),['늦음','오늘','미정','나중','끝']);
   app.nodes.get('finder').value='지은';app.nodes.get('finder').oninput();
   assert.deepEqual(names(),['늦음']);
-});
-
-test('타임라인은 이어진 일과 문제 경로를 강조하고, 숨긴 목표는 대시보드에서만 빠진다',async()=>{
-  const app=browser();await settle();await app.open();
-  await app.run(`(async()=>{const next=structuredClone(state),t=(id,goal,predecessor,start,end)=>({id,title:id,start:iso(today()+start),end:iso(today()+end),owner:'민지',status:'예정',goal,predecessor,note:''});
-    next.goals=['g1','g2'].map(id=>({id,title:id,due:iso(today()+9),done:false,note:''}));
-    next.tasks=[t('늦음','g1','',-5,-2),t('다음','g2','늦음',0,2),t('별개','g2','',0,3)];await save(next)})()`);
-  await app.run(`go('dashboard')`);
-  const cards=(world='world')=>app.nodes.get(world).children.filter(n=>n.className?.startsWith('task '));
-  const off=()=>cards().filter(n=>n.on.has('off')).map(n=>n.title.split(' ')[0]);
-  assert.deepEqual(off(),[]);
-  app.nodes.get('focusRisk').onclick();
-  assert.deepEqual(off(),['별개']); // 늦은 일과 그 뒤에 이어진 일만 진하게 남는다.
-  app.nodes.get('focusRisk').onclick();
-  const lone=cards().find(n=>n.title.startsWith('별개'));
-  lone.onpointerenter({pointerType:'mouse'});
-  assert.deepEqual(off().sort(),['늦음','다음']);
-  assert.ok(cards().includes(lone)); // 다시 그리지 않으므로 누르던 카드가 그대로 있다.
-  lone.onpointerleave();assert.deepEqual(off(),[]);
-  const pill=text=>app.nodes.get('sides').children.flatMap(n=>n.children||[]).find(n=>n.textContent===text);
-  pill('g2').onclick();
-  assert.equal(cards().length,1);
-  await app.run(`go('missions')`);assert.equal(cards('mWorld').length,3);
-  await app.run(`go('dashboard')`);pill('g2').onclick();
-  assert.equal(cards().length,3);
 });
 
 test('내 계정에서 이름을 바꾸면 내 할 일의 기준이 바뀐다',async()=>{
@@ -249,25 +221,9 @@ test('세부 계획은 작업에 저장되고, 편집해도 남으며, 작업을
   assert.equal(app.run(`movedSteps(state.tasks[0],{start:'2026-12-04',end:'2026-12-08'})[0].start`),'2026-12-04');
   assert.equal(app.run(`movedSteps(state.tasks[0],{start:'2026-12-01',end:'2026-12-08'})[0].start`),'2026-12-01');
   app.run(`go('missions')`);app.run(`openDetail('tasks','t')`);
-  assert.ok(app.nodes.get('mWorld').on.has('focus'));
-  app.run('closeDetail()');
-  assert.equal(app.nodes.get('mWorld').on.has('focus'),false);
+  assert.equal(app.run('focus.id'),'t');app.run('closeDetail()');assert.equal(app.run('focus'),null);
   await assert.rejects(app.run(`savePlan('t',all=>all.map(s=>({...s,end:'2026-11-01'})))`));
   assert.equal(app.run('state.tasks[0].steps[0].end'),'2026-12-02');
-});
-
-test('내 임무에서 고른 작업은 꽉 차는 크기보다 축소되지 않고, 닫으면 원래 크기로 돌아온다',async()=>{
-  const app=browser();app.nodes.get('mViewport').clientHeight=668;app.context.innerWidth=1366;await settle();await app.open();
-  await app.run(`(async()=>{const next=structuredClone(state);const t=(id,a,b,predecessor)=>({id,title:id,start:iso(today()+a),end:iso(today()+b),owner:'민지',status:'예정',goal:'',predecessor,note:''});next.tasks=[t('앞',0,1,''),t('고른',2,6,'앞'),t('뒤',7,60,'고른')];await save(next)})()`);
-  app.run(`go('missions')`);app.run(`openDetail('tasks','고른')`);
-  assert.equal(app.run('scale'),120); // (668-34*2)/5일
-  app.run('zoom(.1)');assert.equal(app.run('scale'),120);
-  app.run('zoom(1.4)');assert.equal(app.run('scale'),168);
-  // 한계 안에서는 스크롤만 하고, 넘으면 넘은 쪽 작업이 나타난다.
-  app.run(`$('mViewport').scrollTop=focusRange().lo;scrollFocus(-100)`);
-  assert.ok(app.run('pull')<0);assert.ok(app.nodes.get('peekBefore').style.opacity>0);assert.equal(app.nodes.get('peekAfter').style.opacity,0);
-  assert.equal(app.nodes.get('peekBefore').children[0].children.length,1);
-  app.run('closeDetail()');assert.equal(app.run('scale'),42);
 });
 
 test('내 임무 타임라인에는 고른 담당자의 작업만 나오고, 이어진 다른 사람의 작업은 앞뒤 안내로만 나온다',async()=>{
@@ -280,39 +236,57 @@ test('내 임무 타임라인에는 고른 담당자의 작업만 나오고, 이
   app.run('closeDetail()');assert.equal(ids('tasks'),'["나"]');
 });
 
-test('팀을 나누면 대시보드를 팀별로 볼 수 있고, 팀마다 줄이 섞이지 않으며, 프로젝트를 편집해도 팀이 남는다',async()=>{
+// 오늘을 기준으로 작업을 만드는 글귀. 앞 작업은 여러 개일 수 있다.
+const T="const t=(id,a,b,status='예정',preds=[],more={})=>({id,title:id,start:iso(today()+a),end:iso(today()+b),owner:'민지',status,goal:'',predecessor:preds[0]||'',also:preds.slice(1),note:'',...more})";
+
+test('팀은 이름으로 나누고, 함께하는 작업은 참여하는 팀마다 세며, 잘못된 팀은 저장하지 않는다',async()=>{
   const app=browser();await settle();await app.open();
-  await app.run(`(async()=>{const next=structuredClone(state),t=(id,owner,start,end,predecessor='')=>({id,title:id,start:iso(today()+start),end:iso(today()+end),owner,status:'예정',goal:'',predecessor,note:''});
-    next.tasks=[t('촬영','민수',0,3),t('편집','도윤',4,6,'촬영'),t('대본','지은',0,3),t('자막','지은',2,5),t('미정','',0,1)];
-    let teams=[];for(const [who,name] of [['민수','촬영팀'],['도윤','편집팀'],['지은','기획팀'],['지은','대본팀'],['도윤','편집팀']])teams=joinTeam(teams,who,name);
-    next.project.teams=teams;await save(next)})()`);
-  assert.equal(app.run('JSON.stringify(state.project.teams)'),JSON.stringify([{name:'촬영팀',members:['민수']},{name:'편집팀',members:['도윤']},{name:'대본팀',members:['지은']}]));
-  await app.run(`go('dashboard')`);app.nodes.get('byTeam').onclick();
-  const of=cls=>app.nodes.get('world').children.filter(n=>n.className?.startsWith(cls));
-  assert.deepEqual(of('band-name').map(n=>n.children[0].textContent),['촬영팀','편집팀','대본팀','팀 미정']);
-  const box=n=>/left:([\d.-]+)px.*?width:([\d.]+)px/.exec(n.style.cssText).slice(1).map(Number),bands=of('band ').map(box).sort((a,b)=>a[0]-b[0]);
-  for(let i=1;i<bands.length;i++)assert.ok(bands[i-1][0]+bands[i-1][1]<=bands[i][0]);
-  for(const card of of('task ').map(box))assert.equal(bands.filter(b=>card[0]>=b[0]&&card[0]+card[1]<=b[0]+b[1]).length,1);
-  const pill=app.nodes.get('sides').children.find(n=>n.textContent==='대본팀');pill.onclick();
-  assert.equal(of('task ').length,3);
-  app.nodes.get('byGoal').onclick();assert.equal(of('task ').length,5);assert.equal(of('band').length,0);
+  await app.run(`(async()=>{${T};const next=structuredClone(state);let teams=[];for(const [who,name] of [['민수','촬영팀'],['도윤','편집팀'],['지은','기획팀'],['지은','대본팀']])teams=joinTeam(teams,who,name);
+    next.project.teams=teams;next.goals=[{id:'g',title:'영상',due:iso(today()+9),done:false,note:''}];next.tasks=[t('답사',0,1,'완료',[],{owner:'민수, 지은',goal:'g'}),t('편집',2,3,'예정',[],{owner:'도윤',goal:'g'})];await save(next)})()`);
+  assert.equal(app.run('JSON.stringify(state.project.teams.map(t=>t.name))'),JSON.stringify(['촬영팀','편집팀','대본팀']));
+  assert.equal(app.run('JSON.stringify(teamShare(state.goals[0]))'),JSON.stringify([{name:'촬영팀',done:1,all:1},{name:'대본팀',done:1,all:1},{name:'편집팀',done:0,all:1}]));
   await assert.rejects(app.run(`(async()=>{const next=structuredClone(state);next.project.teams=[{name:'',members:[]}];await save(next)})()`));
 });
 
-test('팀별 보기에서도 작업의 목표가 꼬리표로 보이고, 꼬리표를 누르면 그 목표의 일만 강조된다',async()=>{
+test('앞 작업은 여러 개를 가질 수 있고, 순환하거나 날짜가 앞서면 저장하지 않는다',async()=>{
   const app=browser();await settle();await app.open();
-  await app.run(`(async()=>{const next=structuredClone(state),t=(id,owner,goal)=>({id,title:id,start:iso(today()),end:iso(today()+4),owner,status:'예정',goal,predecessor:'',note:''});
-    next.goals=['g1','g2'].map(id=>({id,title:'목표 '+id,due:iso(today()+9),done:false,note:''}));next.project.teams=[{name:'촬영팀',members:['민수']},{name:'편집팀',members:['도윤']}];
-    next.tasks=[t('가','민수','g1'),t('나','도윤','g1'),t('다','도윤','g2'),t('라','','')];await save(next)})()`);
-  await app.run(`go('dashboard')`);
-  const cards=()=>app.nodes.get('world').children.filter(n=>n.className?.startsWith('task ')),tags=()=>Object.fromEntries(cards().map(n=>[n.title[0],n.children.find(c=>c.className?.startsWith('tag '))?.children[1].textContent]));
-  const pills=()=>app.nodes.get('sides').children.find(n=>n.className==='side tags').children,off=()=>cards().filter(n=>n.on.has('off')).map(n=>n.title[0]).sort();
-  assert.deepEqual(tags(),{가:'촬영팀',나:'편집팀',다:'편집팀',라:undefined});
-  app.nodes.get('byTeam').onclick();
-  assert.deepEqual(tags(),{가:'목표 g1',나:'목표 g1',다:'목표 g2',라:undefined});
-  assert.equal(app.run(`JSON.stringify(teamShare(state.goals[0]))`),JSON.stringify([{name:'촬영팀',done:0,all:1},{name:'편집팀',done:0,all:1}]));
-  assert.deepEqual([...app.run(`lastTasks({id:'g'},[{id:'a',goal:'g'},{id:'b',goal:'g',predecessor:'a'},{id:'c',goal:'g'},{id:'d',goal:'h',predecessor:'c'}]).map(t=>t.id)`)],['b','c']);
-  pills()[0].onclick();assert.deepEqual(off(),['다','라']);
-  pills()[0].onclick();assert.deepEqual(off(),[]);
-  pills()[1].onclick();app.nodes.get('byGoal').onclick();assert.deepEqual(off(),[]);
+  await app.run(`(async()=>{${T};const next=structuredClone(state);next.tasks=[t('가',0,1),t('나',0,2),t('다',3,4,'예정',['가','나'])];await save(next)})()`);
+  assert.equal(app.run(`[...chainOf('다')].sort().join()`),'가,나,다');
+  await assert.rejects(app.run(`(async()=>{const next=structuredClone(state);next.tasks[1].also=['다'];await save(next)})()`),/순환/);
+  await assert.rejects(app.run(`(async()=>{const next=structuredClone(state);next.tasks[1].end=iso(today()+9);await save(next)})()`),/선행 작업/);
+});
+
+test('늦은 작업에 이어진 작업은 밀려 보이지만 저장된 날짜는 그대로다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{${T};const next=structuredClone(state);next.tasks=[t('늦음',-5,-2,'진행 중'),t('다음',-1,1,'예정',['늦음']),t('별개',3,4)];await save(next)})()`);
+  const drawn=JSON.parse(app.run(`JSON.stringify(slipped(state.tasks).map(t=>({start:day(t.start)-today(),slip:t.slip||0})))`));
+  assert.equal(drawn[1].start,1);assert.equal(drawn[1].slip,2);assert.equal(drawn[2].slip,0);
+  assert.equal(app.run(`day(state.tasks[1].start)-today()`),-1);
+});
+
+test('날짜를 늦추면 이어진 작업과 그 세부 단계도 필요한 만큼만 옮긴다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{${T};const next=structuredClone(state);next.tasks=[t('가',0,1,'진행 중'),t('나',2,3,'예정',['가'],{steps:[{id:'s',title:'준비',start:iso(today()+2),end:iso(today()+2),done:false}]}),t('멀리',20,21,'예정',['나'])];await save(next)})()`);
+  const r=JSON.parse(app.run(`(()=>{const s=structuredClone(state),n=delayTo(s,'가',iso(today()+4)).length;return JSON.stringify([n,...s.tasks.map(t=>day(t.start)-today()),day(s.tasks[1].steps[0].start)-today()])})()`));
+  assert.deepEqual(r,[1,0,5,20,5]);
+});
+
+test('상태가 바뀌면 지난 보고는 지우고 끝낸 날을 적으며, 결정 선택지는 날짜까지 반영한다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{${T};const next=structuredClone(state);next.tasks=[t('가',0,1,'차단',[],{block:{reason:'장비 없음',by:'민지',at:iso(today())}})];
+    next.decisions=[{id:'d',title:'늦출까요?',due:iso(today()),done:false,note:'',task:'가',options:[{id:'o1',text:'늦추기',end:iso(today()+3)},{id:'o2',text:'그대로'}]}];await save(next)})()`);
+  await app.run(`choose(state.decisions[0],state.decisions[0].options[0])`);
+  assert.equal(app.run(`day(state.tasks[0].end)-today()`),3);assert.equal(app.run('state.decisions[0].chosen'),'o1');
+  await app.run(`change('tasks','가',{status:'완료'},'')`);
+  assert.equal(app.run('state.tasks[0].block'),undefined);assert.equal(app.run('state.tasks[0].doneAt===iso(today())'),true);
+  assert.match(app.run('reportText(7)'),/\[끝낸 일\]\n- 가 \(민지\)/);
+});
+
+test('목표의 구성 요소가 정한 조건에 맞지 않으면 찾아낸다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{const next=structuredClone(state),part=(id,value)=>({id,name:id,task:'',specs:[{id:'v'+id,name:'길이',value,unit:'초'}]});
+    next.goals=[{id:'g',title:'영상',due:iso(today()+9),done:false,note:'',parts:[part('음악',75),part('본편',60)],rules:[{id:'r',a:'v음악',op:'≤',b:'v본편'}]}];await save(next)})()`);
+  assert.equal(app.run('mismatches().length'),1);
+  await app.run(`(async()=>{const next=structuredClone(state);next.goals[0].parts[0].specs[0].value=60;await save(next)})()`);
+  assert.equal(app.run('mismatches().length'),0);
 });

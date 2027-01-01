@@ -27,6 +27,14 @@ PUBLIC_FILES = {'manifest.webmanifest': 'application/manifest+json; charset=utf-
                 'sw.js': 'text/javascript; charset=utf-8',
                 'cloud.js': 'text/javascript; charset=utf-8',
                 'icon.svg': 'image/svg+xml'}
+# 접속 키가 있어야 여는 앱 화면 파일.
+APP_FILES = {'app.js': 'text/javascript; charset=utf-8', 'features.js': 'text/javascript; charset=utf-8',
+             'timeline.js': 'text/javascript; charset=utf-8', 'look.js': 'text/javascript; charset=utf-8',
+             'style.css': 'text/css; charset=utf-8'}
+
+EXTRAS = {'goals': {'parts': list, 'rules': list},
+          'tasks': {'also': list, 'size': str, 'block': dict, 'ask': dict, 'doneAt': str},
+          'decisions': {'options': list, 'task': str, 'by': str, 'to': str, 'chosen': str, 'doneAt': str}}
 
 
 def initial_state():
@@ -104,16 +112,22 @@ def validate(state):
     horizon.extend(date.fromisoformat(t[k]) for t in tasks.values() for k in ('start','end'))
     if (max(horizon)-min(horizon)).days > 3650:
         raise ValueError('프로젝트와 작업의 전체 시간 범위는 10년 이내여야 합니다.')
+    def preds(t):
+        # 첫 번째 앞 작업은 predecessor, 나머지는 also에 있다.
+        also = t.get('also', [])
+        if not isinstance(also, list) or len(also) > 50 or not all(isinstance(x, str) for x in also):
+            raise ValueError('앞 작업 목록이 올바르지 않습니다.')
+        return [x for x in [t.get('predecessor', ''), *also] if x]
     for t in tasks.values():
-        seen = {t['id']}
-        pred = t.get('predecessor', '')
-        while pred:
-            if pred not in tasks or pred in seen:
+        seen, queue = set(), preds(t)
+        while queue:
+            pred = queue.pop()
+            if pred not in tasks or pred == t['id']:
                 raise ValueError('선행 작업이 없거나 순환 관계입니다.')
-            seen.add(pred)
-            pred = tasks[pred].get('predecessor', '')
-        pred = t.get('predecessor', '')
-        if pred and t['start'] < tasks[pred]['end']:
+            if pred not in seen:
+                seen.add(pred)
+                queue.extend(preds(tasks[pred]))
+        if any(t['start'] < tasks[pred]['end'] for pred in preds(t)):
             raise ValueError('후속 작업 시작일은 선행 작업 종료일 이후여야 합니다.')
         goal = t.get('goal', '')
         if goal and goal not in {g['id'] for g in state['goals']}:
@@ -131,6 +145,14 @@ def validate(state):
     for item, clean in zip(state['tasks'], result['tasks']):
         if item.get('steps'):
             clean['steps'] = [{k: step[k] for k in ('id','title','start','end','done')} for step in item['steps']]
+    # 보고, 결정 선택지, 목표의 구성 요소처럼 쓸 때만 생기는 칸. 자세한 모양은 화면(features.js)이 확인하고 여기서는 종류만 본다.
+    for group, kinds in EXTRAS.items():
+        for item, clean in zip(state[group], result[group]):
+            for key, kind in kinds.items():
+                if key in item:
+                    if not isinstance(item[key], kind):
+                        raise ValueError(f'{key}: 형식이 올바르지 않습니다.')
+                    clean[key] = copy.deepcopy(item[key])
     return result
 
 
@@ -268,8 +290,8 @@ def start_server(port=8765, data_path=None, token=None, auto_sync=True):
                 return
             if url.path in ('/', '/dashboard', '/dashboard/'):
                 self.reply(200, (ROOT/'index.html').read_bytes(), 'text/html; charset=utf-8')
-            elif url.path in ('/app.js', '/dashboard/app.js'):
-                self.reply(200, (ROOT/'app.js').read_bytes(), 'text/javascript; charset=utf-8')
+            elif name in APP_FILES and url.path in (f'/{name}', f'/dashboard/{name}'):
+                self.reply(200, (ROOT/name).read_bytes(), APP_FILES[name])
             elif (m := API.search(url.path)):
                 try:
                     if not m.group(1):
