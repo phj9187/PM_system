@@ -15,7 +15,7 @@ const openW=phone=>phone?{head:92,step:104}:{head:104,step:106};
 let grip=0;const zMin=()=>focus?focus.min:1,zMax=()=>Math.max(plan.max,focus?focus.min*1.6:0),onBoard=()=>['dashboard','missions'].includes(currentView());
 // 내 임무에서 작업을 고르면(grip=1) 배율과 상관없이 세부가 들어갈 폭을 준다.
 const wide=z=>grip&&!survey?wideAt(z)+(Math.max(wideAt(z),plan.wmax)-wideAt(z))*grip:wideAt(z);
-const wideAt=z=>plan?Math.min(plan.wmax,Math.max(1,z)**(Math.log(plan.wmax)/Math.log(plan.levels[3]))):1;
+const wideAt=z=>plan?Math.min(plan.wmax,Math.max(1,z)**(Math.log(plan.wmax)/Math.log(plan.levels[2]))):1;
 // 확대하는 동안에는 앞서 찾은 길을 함께 늘이기만 하고, 멈추면 길을 새로 찾는다.
 let moving=false,settle=0;
 let mapZ=1,fitRoom=0,mapFor='',plan=null,flight=0;const bornAt=new Map();
@@ -37,12 +37,12 @@ function makePlan(all,W,phone,u,lo){
   for(const c of list)c.next=Math.min(Infinity,...list.filter(o=>o!==c&&o.key===c.key&&o.lane===c.lane&&o.y>c.y).map(o=>o.y));
   const links=visibleLinks(state.tasks,new Set(all.map(t=>t.id)));
   for(const c of list){const far=links.filter(l=>l.to===c.t.id&&l.via.length).sort((a,b)=>tasks.get(b.from).e-tasks.get(a.from).e),direct=links.some(l=>l.to===c.t.id&&!l.via.length);for(const l of far.slice(direct?0:1))links.splice(links.indexOf(l),1)}
-  return {tasks,links:leanLinks(links),wmax,x0,width:left+lanes*lw,levels:[1,z2,z3,z4],max:z4*1.7,lo};
+  return {tasks,links:leanLinks(links),wmax,x0,width:left+lanes*lw,levels:[1,z2,z4],open:z3,max:z4*1.7,lo};
 }
-const levelNow=()=>{let n=1;for(let i=1;i<4;i++)if(plan&&mapZ>=plan.levels[i]*.985)n=i+1;return n};
+const levelNow=()=>{let n=1;for(let i=1;i<3;i++)if(plan&&mapZ>=plan.levels[i]*.985)n=i+1;return n};
 // ── 확대할 때의 움직임: boxG는 상자가 펼쳐진 정도(0=막대, 1=상자).
 let boxG=0,shapes=null,shapesFor='',survey=null;
-const openness=z=>{const from=Math.log(plan.levels[2]*1.06),to=Math.log(plan.levels[3]*.985),k=Math.max(0,Math.min(1,(Math.log(z)-from)/Math.max(.01,to-from)));return k*k*(3-2*k)};
+const openness=z=>{const from=Math.log(plan.open*1.06),to=Math.log(plan.levels[2]*.985),k=Math.max(0,Math.min(1,(Math.log(z)-from)/Math.max(.01,to-from)));return k*k*(3-2*k)};
 function drawLinks(vp,box,sides,all){
   if(flat())return drawFlat(vp,box,sides,all);
   if(!state||!vp.clientWidth)return;marks=[];
@@ -53,7 +53,7 @@ function drawLinks(vp,box,sides,all){
   const where=[projectId,currentView(),currentView()==='missions'?missionWho():''].join('/');if(mapFor!==where){mapFor=where;cancelAnimationFrame(flight);clearTimeout(settle);moving=false;fresh=true;grip=focus?1:0;seen=new Set()}
   if(plan?.sign!==sign){plan=makePlan(all,W,phone,fitScale,lo);plan.sign=sign}
   if(fresh&&!survey)mapZ=homeZ();mapZ=Math.max(1,Math.min(zMax(),mapZ));const z=mapZ;scale=fitScale*z;origin=lo-head/scale;endDay=hi+1+40/scale;
-  const y0=TOP+head,yOf=d=>TOP+(d-origin)*scale,zx=wide(z),X=v=>plan.x0+v*zx,Y=v=>y0+v*z,level=levelNow(),width=Math.max(W,Math.ceil(X(plan.width))),height=yOf(endDay),least=Math.min(3,...[...plan.tasks.values()].map(c=>c.rank)),shownAt=c=>level>=c.rank-(least-1);plan.y0=y0;if(!moving)boxG=level>3||grip&&!survey?1:0;
+  const y0=TOP+head,yOf=d=>TOP+(d-origin)*scale,zx=wide(z),X=v=>plan.x0+v*zx,Y=v=>y0+v*z,level=levelNow(),width=Math.max(W,Math.ceil(X(plan.width))),height=yOf(endDay),least=Math.min(3,...[...plan.tasks.values()].map(c=>c.rank)),shownAt=c=>level>=c.rank-(least-1);plan.y0=y0;if(!moving)boxG=level>2||grip&&!survey?1:0;
   box.replaceChildren();box.className='world tree lv'+level+(phone?' narrow':'');box.style.width=width+'px';box.style.height=height+'px';
   const ruler=el('div','ruler');ruler.style.width=rulerW+'px';box.append(ruler);
   const every=[1,3,7,14,28,91,364].find(n=>n*scale>=44)||364,ny=yOf(today())+scale/2,showToday=today()>=lo&&today()<=endDay;
@@ -70,11 +70,11 @@ function drawLinks(vp,box,sides,all){
     const teamNote=teamsOfTask(t).filter(Boolean).join(', '),label=`${t.title} (${v.label}, ${t.owner||'담당 미정'}, ${span(t)}, ${days}일${teamNote?', 팀: '+teamNote:''})`;n.title=label;n.setAttribute('aria-label',label);
     const stick=el('span','t-bar');stick.style.cssText=`width:${T}px;height:${h}px`;n.append(stick);
     const over=tailOf(c)-Y(c.b);if(over>3){const tail=el('div','t-tail'+(boxG>.001?' inside':''));tail.style.cssText=`left:${X(c.bx)-T/2}px;top:${Y(c.b)-3}px;width:${T}px;height:${over+3}px`;tail.title=tailTip(t);box.append(tail);marks.push({node:tail,ids:[t.id]});if(!(boxG>.001&&c.t.steps?.length)){const ring=el('span','t-ring');ring.style.cssText=`left:${flip?w-T/2:0}px;top:0;width:${T}px;height:${h+over}px`;n.append(ring)}}
-    if(named){const steps=boxG>.001?stepsOf(t).map(s=>({...s})):[],peak=Math.max(z,plan.levels[3]),split=steps.length&&c.w*wide(peak)>=(phone?150:200)&&(c.b-c.y)*peak>=40,text=el('span','t-text'),b=marked('b','',v.icon,t.title),from=split?openW(phone).head:w,tall=split||level>2&&room>=line*5;if(tall)text.classList.add('tall');if(phone&&w<70)b.firstChild.remove();const spare=Math.floor(room/line),info=spare>1&&w>=(phone?44:80);b.lastChild.style.webkitLineClamp=Math.max(1,Math.min(3,spare-(info?1:0)));text.style.width=from-T-(split?8:3)+'px';text.style.maxHeight=Math.max(room,line)+'px';text.append(b);
+    if(named){const steps=boxG>.001?stepsOf(t).map(s=>({...s})):[],peak=Math.max(z,plan.levels[2]),split=steps.length&&c.w*wide(peak)>=(phone?150:200)&&(c.b-c.y)*peak>=40,text=el('span','t-text'),b=marked('b','',v.icon,t.title),from=split?openW(phone).head:w,tall=split||level>2&&room>=line*5;if(tall)text.classList.add('tall');if(phone&&w<70&&!bad(t))b.firstChild.remove();const spare=Math.floor(room/line),info=spare>1&&w>=(phone?44:80);b.lastChild.style.webkitLineClamp=Math.max(1,Math.min(3,spare-(info?1:0)));text.style.width=from-T-(split?8:3)+'px';text.style.maxHeight=Math.max(room,line)+'px';text.append(b);
       if(info){const late=[slipNote(t)||isLate(t)&&(today()-day(t.end))+'일 지남',t.status==='차단'&&'막힘'].filter(Boolean).join(' · '),dates=days>1?md(t.start)+'~'+md(t.end):md(t.start);
         if(tall){text.append(el('span','t-meta',dates),metaLine(days+'일'+(late?' · '+late:'')),el('span','t-meta',[teamText(t),t.owner].filter(Boolean).join(' · ')||'담당 미정'));if(split&&room>=line*8)text.append(el('span','t-meta',v.label))}
         else text.append(metaLine(w<(phone?100:128)?days+'일'+(phone||days<2?'':' · '+md(t.end)+'까지'):dates+' · '+days+'일'+(w>=170&&late?' · '+late:'')))}
-      if(level>3&&!steps.length&&t.note&&h>=90)text.append(el('span','t-meta',t.note.split('\n')[0]));
+      if(level>2&&!steps.length&&t.note&&h>=90)text.append(el('span','t-meta',t.note.split('\n')[0]));
       n.append(text);
       if(split){const ends=[];for(const s of steps){let l=ends.findIndex(e=>e<day(s.start));if(l<0)l=ends.length;ends[l]=day(s.end);s.lane=l}
         const side=ends.length*9+3,sw=Math.max(24,Math.min(openW(phone).step+side-12,w-from-6)),fullW=from+sw+13,frameW=T+14+(fullW-T-14)*boxG,inner=Math.max(0,Math.min(1,(boxG-.35)/.65)),frame=el('span','t-frame');frame.style.cssText=`width:${frameW}px;height:${h+8+Math.max(0,over)}px;opacity:${Math.min(1,boxG*4)}`;n.prepend(frame);n.classList.add('open');n.style.width=from+sw+6+'px';
@@ -108,7 +108,7 @@ function drawLinks(vp,box,sides,all){
   if(!all.length){const e=el('div','empty');e.append(el('h2','',currentView()==='missions'?'맡은 작업이 없습니다.':'아직 작업이 없습니다.'),el('p','','작업을 추가하면 기간 막대가 생기고, 앞뒤 작업이 선으로 이어집니다.'));box.append(e)}
   sides.replaceChildren();
   [...$('levels').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===level)));$('zoomOut').disabled=mapZ<=1.001;$('zoomIn').disabled=mapZ>=plan.max*.999;
-  const left=box.querySelectorAll('.t-task.plain').length;const heldTask=held&&all.find(t=>t.id===held);board.classList.toggle('held',!!heldTask);$('levelNote').textContent=heldTask?'‘'+heldTask.title+'’과(와) 이어진 작업 '+all.filter(t=>t.id!==held&&chainOf(held).has(t.id)).length+'개 · 여백을 누르면 풀립니다':left?'이름이 없는 작업 '+left+'개는 확대하면 이름이 나타납니다':all.length&&level<4?'한 번 더 확대하면 세부 단계가 나타납니다':'';
+  const left=box.querySelectorAll('.t-task.plain').length;const heldTask=held&&all.find(t=>t.id===held);board.classList.toggle('held',!!heldTask);$('levelNote').textContent=heldTask?'‘'+heldTask.title+'’과(와) 이어진 작업 '+all.filter(t=>t.id!==held&&chainOf(held).has(t.id)).length+'개 · 여백을 누르면 풀립니다':left?'이름이 없는 작업 '+left+'개는 확대하면 이름이 나타납니다':all.length&&level<3?'확대하면 세부 단계가 나타납니다':'';
   $('nudges').classList.toggle('hidden',width<=W+1);addAsks(box,c=>[X(c.bx)-8.5,Y(c.y)-2],d=>[rulerW-10,Math.max(4,yOf(d)+scale/2-8)]);addIdeaButtons(box,c=>[X(c.bx)+T,Y(c.y)+84]);highlight();placeNames();
 }
 // ── 이동과 확대: 가리킨 곳을 붙잡고 확대한다.
@@ -143,26 +143,26 @@ let gap=0;
 // 손을 떼면 상자는 마저 펼쳐지거나 접힌다.
 function relax(){
   if(!onBoard()||!plan){moving=false;return}
-  const g0=boxG,g1=focus||levelNow()>3?1:0,began=performance.now();if(calm()||Math.abs(g0-g1)<.01){moving=false;draw();zoomHold();zoomGrab=null;return}
+  const g0=boxG,g1=focus||levelNow()>2?1:0,began=performance.now();if(calm()||Math.abs(g0-g1)<.01){moving=false;draw();zoomHold();zoomGrab=null;return}
   const step=now=>{const k=Math.min(1,Math.max(0,(now-began)/260)),e=1-(1-k)**3;moving=k<1;boxG=g0+(g1-g0)*e;draw();zoomHold();if(k<1)flight=requestAnimationFrame(step);else zoomGrab=null};step(began)}
 // 목표 배율과 가운데로 둘 곳까지 부드럽게 옮겨 간다. 그동안 막대는 상자로 펼쳐지고 선은 모양을 지킨 채 비켜난다.
 function fly(z,to){
   cancelAnimationFrame(flight);clearTimeout(settle);if(!plan)return;z=Math.max(zMin(),Math.min(zMax(),z));let [px,py]=middle();const h0=grip,h1=focus?1:0;const from=spotAt(px,py),z0=mapZ,end=to||from;let screen=py;if(stacked())screen=viewport.getBoundingClientRect().top+py;const aim=stacked()&&to?innerHeight*.66:screen;
-  const still=calm(),g0=boxG-openness(z0),g1=(focus||z>=plan.levels[3]*.985?1:0)-openness(z),span=z===z0?300:460,began=performance.now();
-  const step=now=>{const k=still?1:Math.min(1,Math.max(0,(now-began)/span)),e=k<.5?2*k*k:1-(2-2*k)**2/2;mapZ=k<1?z0*(z/z0)**e:z;grip=h0+(h1-h0)*e;moving=k<1;if(moving)boxG=Math.max(0,Math.min(1,openness(mapZ)+g0*(1-e)+g1*e));const f=z===z0?e:(1/z0-1/mapZ)/(1/z0-1/z);draw();const s={bx:from.bx+(end.bx-from.bx)*f,v:from.v+(end.v-from.v)*f};putSpot(s,px,stacked()?screen+(aim-screen)*e-viewport.getBoundingClientRect().top:py);if(k<1)flight=requestAnimationFrame(step)};step(began);
+  const keep0=plan.keep,still=calm(),g0=boxG-openness(z0),g1=(focus||z>=plan.levels[2]*.985?1:0)-openness(z),span=z===z0?300:460,began=performance.now();
+  const step=now=>{const k=still?1:Math.min(1,Math.max(0,(now-began)/span)),e=k<.5?2*k*k:1-(2-2*k)**2/2;mapZ=k<1?z0*(z/z0)**e:z;grip=h0+(h1-h0)*e;moving=k<1;if(keep0!=null)plan.keep=moving?keep0*(1-e):null;if(moving)boxG=Math.max(0,Math.min(1,openness(mapZ)+g0*(1-e)+g1*e));const f=z===z0?e:(1/z0-1/mapZ)/(1/z0-1/z);draw();const s={bx:from.bx+(end.bx-from.bx)*f,v:from.v+(end.v-from.v)*f};putSpot(s,px,stacked()?screen+(aim-screen)*e-viewport.getBoundingClientRect().top:py);if(k<1)flight=requestAnimationFrame(step)};step(began);
 }
 // 폭이 화면보다 넓은 작업은 이름이 있는 왼쪽부터 보이게 한다.
 const acrossOf=(c,z)=>c.x+Math.min(c.w/2,(viewport.clientWidth/2-plan.x0-(stacked()?16:40))/wide(z));
 const topOf=(c,n)=>({bx:acrossOf(c,plan.levels[n-1]),v:Math.min((c.y+c.b)/2,c.y+(stacked()?innerHeight*.2:viewport.clientHeight*.32)/plan.levels[n-1])});
 // 고른 작업이 없으면 화면 가운데에서 가장 가까운 작업으로 다가간다. 빈 곳만 확대되지 않게 한다.
-function nearest(n){const [px,py]=middle(),s=spotAt(px,py),off=(a,x,b)=>Math.max(a-x,0,x-b);let best=null,low=Infinity;for(const c of plan.tasks.values()){if(c.rank>n||n===4&&!stepsOf(c.t).length)continue;const gap=Math.hypot(off(c.x,s.bx,c.x+c.w),off(c.y,s.v,c.b))+(c.t.status==='완료'?60:0);if(gap<low){low=gap;best=c}}return best?topOf(best,n):undefined}
-function flyTask(id,level){if(!plan||!onBoard())return;const c=plan.tasks.get(id);if(!c)return;if(flat()){const z=Math.max(mapZ,plan.levels[(level||c.rank)-1]);return fly(z,flatAim(c,z))}const need=plan.levels[(level||c.rank)-1];fly(Math.max(mapZ,need),{bx:acrossOf(c,Math.max(mapZ,need)),v:Math.min((c.y+c.b)/2,c.y+viewport.clientHeight*.35/Math.max(mapZ,need))})}
+function nearest(n){const [px,py]=middle(),s=spotAt(px,py),off=(a,x,b)=>Math.max(a-x,0,x-b);let best=null,low=Infinity;for(const c of plan.tasks.values()){if(c.rank>n||n===3&&!stepsOf(c.t).length)continue;const gap=Math.hypot(off(c.x,s.bx,c.x+c.w),off(c.y,s.v,c.b))+(c.t.status==='완료'?60:0);if(gap<low){low=gap;best=c}}return best?topOf(best,n):undefined}
+function flyTask(id,level){if(!plan||!onBoard())return;const c=plan.tasks.get(id);if(!c)return;if(flat()){const z=Math.max(mapZ,plan.levels[(level||Math.min(2,c.rank))-1]);return fly(z,flatAim(c,z))}const need=plan.levels[(level||Math.min(2,c.rank))-1];fly(Math.max(mapZ,need),{bx:acrossOf(c,Math.max(mapZ,need)),v:Math.min((c.y+c.b)/2,c.y+viewport.clientHeight*.35/Math.max(mapZ,need))})}
 function setLevel(n){if(!plan)return;if(flat())return flatLevel(n);const c=detail?.kind==='tasks'&&plan.tasks.get(detail.id);if(n===1)return fly(1,stacked()?undefined:{bx:plan.width/2,v:0});fly(plan.levels[n-1],c?topOf(c,n):nearest(n))}
-$('zoomIn').onclick=()=>{if(plan&&focus)return fly(mapZ*1.35);if(plan){const n=levelNow();n<4?setLevel(n+1):fly(plan.max)}};$('zoomOut').onclick=()=>{if(plan&&focus)return fly(mapZ/1.35);if(plan){const n=levelNow(),at=plan.levels[n-1];setLevel(mapZ>at*1.05?n:Math.max(1,n-1))}};
+$('zoomIn').onclick=()=>{if(plan&&focus)return fly(mapZ*1.35);if(plan){const n=levelNow();n<3?setLevel(n+1):fly(plan.max)}};$('zoomOut').onclick=()=>{if(plan&&focus)return fly(mapZ/1.35);if(plan){const n=levelNow(),at=plan.levels[n-1];setLevel(mapZ>at*1.05?n:Math.max(1,n-1))}};
 $('fit').onclick=()=>plan&&flat()?flatLevel(1):plan&&fly(1,{bx:plan.width/2,v:0});
 function focusTask(id){if(currentView()==='dashboard'&&!stacked())flyTask(id)}
 // 목록에서 고른 작업이 화면에 없거나 상자 안에 있으면 그 자리로 옮겨 간다.
-const baseOpen=openDetail;openDetail=function(kind,id){const out=baseOpen(kind,id);const go=()=>{if(kind!=='tasks'||focus||currentView()!=='dashboard'||stacked()||!plan)return;const c=plan.tasks.get(id);if(!c)return;const x=plan.x0+(c.x+c.w/2)*wide(mapZ)-viewport.scrollLeft,y=plan.y0+c.y*mapZ-viewport.scrollTop;if(levelNow()<c.rank||x<60||x>viewport.clientWidth-60||y<20||y>viewport.clientHeight-40)flyTask(id)};out?.then?out.then(go):go();return out};
+const baseOpen=openDetail;openDetail=function(kind,id){const out=baseOpen(kind,id);const go=()=>{if(kind!=='tasks'||focus||currentView()!=='dashboard'||stacked()||!plan)return;const c=plan.tasks.get(id);if(!c)return;const x=plan.x0+(c.x+c.w/2)*wide(mapZ)-viewport.scrollLeft,y=plan.y0+c.y*mapZ-viewport.scrollTop;if(levelNow()<Math.min(2,c.rank)||x<60||x>viewport.clientWidth-60||y<20||y>viewport.clientHeight-40)flyTask(id)};out?.then?out.then(go):go();return out};
 // 끌어서 옮기기, 바퀴와 두 손가락으로 확대하기
 {let drag=null,pinch=null;
 viewport.addEventListener('wheel',e=>{if(!plan)return;if(!e.ctrlKey){if(zooming()){e.preventDefault();return}zoomGrab=null;if(focus&&!stacked()&&!e.shiftKey){e.preventDefault();if(!flat())viewport.scrollLeft+=e.deltaX;if(!moving)scrollFocus((flat()&&Math.abs(e.deltaX)>Math.abs(e.deltaY)?e.deltaX:e.deltaY)*(e.deltaMode===1?16:1))}return}e.preventDefault();const r=viewport.getBoundingClientRect();zoomAt(zoomBase()*Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*.004),e.clientX-r.left,e.clientY-r.top)},{passive:false});
@@ -279,7 +279,7 @@ function flatLanes(list,tasks,all,u,where){
   list.forEach((c,k)=>c.lane=keep[k]);const high=Math.max(...keep),early=list.reduce((v,c)=>v+(c.lane-high/2)*(c.s-list[0].s),0);if(early<0)for(const c of list)c.lane=high-c.lane;
   settle();
 }
-// '큰 작업'까지 축소하면 제목이 사라지고 막대와 선만 남는다(12-31 사용자). '중간까지'로 확대하는 사이에 줄이 벌어지며 제목이 나타난다.
+// '전체'로 축소하면 제목이 사라지고 막대와 선, 문제발생·결정 필요 아이콘만 남는다(12-31, 1-2 사용자). '중간'으로 확대하는 사이에 줄이 벌어지며 제목이 나타난다.
 const SLIM_ROW=30,slimEnds=()=>[1.03,1+(plan.levels[1]-1)*.72],slimNow=()=>{const [a,b]=slimEnds(),k=1-Math.max(0,Math.min(1,Math.log(mapZ/a)/Math.log(b/a)));return k*k*(3-2*k)};
 function flatPlan(all,W,H,lo,hi,where){
   const order=[...all].sort((a,b)=>day(a.start)-day(b.start)||day(a.end)-day(b.end)),tasks=new Map(),rank=t=>SIZES[sizeOf(t)];
@@ -290,7 +290,7 @@ function flatPlan(all,W,H,lo,hi,where){
   flatLanes(list,tasks,all,u*z2,where);const lanes=1+Math.max(-1,...list.map(c=>c.lane));
   const rowH=Math.max(50,Math.min(58,(H-FLAT.axis-14)/Math.max(1,lanes))),links=visibleLinks(state.tasks,new Set(all.map(t=>t.id)));
   for(const c of list){const far=links.filter(l=>l.to===c.t.id&&l.via.length).sort((a,b)=>tasks.get(b.from).e-tasks.get(a.from).e),direct=links.some(l=>l.to===c.t.id&&!l.via.length);for(const l of far.slice(direct?0:1))links.splice(links.indexOf(l),1)}
-  return {tasks,links:leanLinks(links),u,rowH,rowFull:rowH,lanes,least,wmax:1,x0:FLAT.x0,y0:FLAT.axis,width:W,half:Math.round(W/2)+10,levels:[1,z2,z3,z4],max:z4*1.8,lo,tops:[],flat:true};
+  return {tasks,links:leanLinks(links),u,rowH,rowFull:rowH,lanes,least,wmax:1,x0:FLAT.x0,y0:FLAT.axis,width:W,half:Math.round(W/2)+10,levels:[1,z2,z4],open:z3,max:z4*1.8,lo,tops:[],flat:true};
 }
 // 줄이 펼쳐진 정도. 작업에 집중하면 그 작업만 펼친다.
 const flatOpen=c=>!c.steps.length?0:survey?boxG:c.t.id===(focus||left)?.id?boxG:boxG*(1-grip);
@@ -311,7 +311,7 @@ const flatPad=()=>Math.round(plan.half*grip);
 const flatHome=c=>{if(!focus)return {bx:flatMid(c),v:((c.s+c.e+1)/2-plan.lo)*fitScale};const S=fitScale*focus.min,X=d=>(d-plan.lo)*S,m=flatMeasure(c,X,levelAt(focus.min));return {bx:flatMid(c),v:(m.x1+(m.full-7-m.x1)/2)/focus.min}};
 function flatRange(){const c=plan.tasks.get(focus.id),top=c.x1-7-FOCUS_PAD,bottom=c.full+FOCUS_PAD,h=viewport.clientWidth,mid=(top+bottom-h)/2;return bottom-top<=h+1?{top,bottom,lo:mid,hi:mid}:{top,bottom,lo:Math.max(0,top),hi:bottom-h}}
 // 배율에 따라 작업 하나가 차지하는 가로 자리를 잰다.
-const flatShown=(c,level)=>level>=c.rank-(plan.least-1),levelAt=z=>{let n=1;for(let i=1;i<4;i++)if(z>=plan.levels[i]*.985)n=i+1;return n};
+const flatShown=(c,level)=>level>=c.rank-(plan.least-1),levelAt=z=>{let n=1;for(let i=1;i<3;i++)if(z>=plan.levels[i]*.985)n=i+1;return n};
 function flatMeasure(c,X,level){
   const x1=X(c.s+.08),x2=Math.max(x1+5,X(c.e+.78)),tail=Math.max(x2,X(tailDay(c.t))),loud=flatShown(c,level)||isLate(c.t)||c.t.status==='차단';
   // 같은 줄의 다음 작업 앞까지만 쓴다. 자리가 모자라면 설명을 짧게 줄인다.
@@ -330,9 +330,17 @@ const flatAim=(c,z)=>({bx:flatMid(c),v:Math.min((c.s+c.e+1)/2-plan.lo,c.s-plan.l
 function flatLevel(n){
   if(n===1)return fly(1,{bx:flatRowAt(viewport.clientHeight/2),v:0});
   const [px,py]=middle(),s=flatSpot(px,py),z=plan.levels[n-1],off=(a,x,b)=>Math.max(a-x,0,x-b);const half=viewport.clientWidth/2-30,seenAt=[...plan.tasks.values()].filter(c=>(c.e+1-plan.lo)*fitScale*z>s.v*z-half&&(c.s-plan.lo)*fitScale*z<s.v*z+half),inRows=viewport.scrollTop+py<plan.tops.at(-1);let best=null,low=Infinity;
-  for(const c of plan.tasks.values()){if(c.rank>n||n===4&&!c.steps.length)continue;const gap=off((c.s-plan.lo)*fitScale*mapZ,s.v*mapZ,(c.e+1-plan.lo)*fitScale*mapZ)+Math.abs(c.row+.5-s.bx)*plan.rowH+(c.t.status==='완료'?90:0);if(gap<low){low=gap;best=c}}
+  for(const c of plan.tasks.values()){if(c.rank>n||n===3&&!c.steps.length)continue;const gap=off((c.s-plan.lo)*fitScale*mapZ,s.v*mapZ,(c.e+1-plan.lo)*fitScale*mapZ)+Math.abs(c.row+.5-s.bx)*plan.rowH+(c.t.status==='완료'?90:0);if(gap<low){low=gap;best=c}}
   if(seenAt.length)return fly(z,{bx:inRows?s.bx:flatMid(seenAt.sort((a,b)=>Math.abs(a.row+.5-s.bx)-Math.abs(b.row+.5-s.bx))[0]),v:s.v});
   fly(z,best?flatAim(best,z):undefined)}
+// 작업 묶음이 화면의 위쪽에 몰리지 않고 세로 가운데에 오게 비워 둘 위쪽 자리(1-2 사용자).
+// 확대해서 세부가 펼쳐지는 동안에는 커서가 가리키던 줄이 밀리지 않는 만큼만 줄이고, 작업 하나를 고르면 그 작업을 가운데에 둔다.
+function flatLead(cards,H){
+  const room=h=>Math.max(0,(H-FLAT.axis-14-h)/2),mid=room(plan.tops.at(-1)-FLAT.axis),most=Math.max(mid,room(plan.lanes*plan.rowH)),g=!survey&&moving&&zoomGrab;
+  if(g&&!focus)plan.keep=g.s.top?plan.lead:g.py-flatRowY(g.s.bx);
+  let lead=survey||plan.keep==null?mid:Math.max(mid,Math.min(most,plan.keep));
+  const c=grip&&!survey&&cards.find(c=>c.t.id===(focus||left)?.id);if(c)lead+=(Math.max(0,H/2-flatRowY(flatMid(c)))-lead)*grip;
+  if(!survey)plan.lead=lead;return lead}
 function drawFlat(vp,box,sides,all){
   if(!state||!vp.clientWidth)return;marks=[];
   const W=vp.clientWidth,H=vp.clientHeight,p=state.project,dates=[day(p.start),day(p.end),...all.flatMap(t=>[day(t.start),lastDay(t)])],lo=Math.min(...dates),hi=Math.max(...dates);
@@ -340,10 +348,11 @@ function drawFlat(vp,box,sides,all){
   // 자리와 선 모양은 자료나 창 크기가 바뀔 때만 다시 정한다. 크기는 스크롤 막대를 뺀 고정값으로 재고(막대가 생겼다 없어져도 그대로),
   // 확대하는 동안에는 자료가 같으면 절대 다시 계산하지 않는다(12-30 사용자: 확대할 때 심한 랙).
   const fixW=vp.offsetWidth-14+(currentView()==='dashboard'?$('dashInfo').offsetWidth:0),fixH=vp.offsetHeight-14,data=['flat',where,all.map(t=>t.id).join(),lo,today(),JSON.stringify([state.tasks,state.goals,p.teams,all.filter(t=>t.idea)])].join('|'),sign=[data,fixW,fixH,document.fonts?.status].join('|');
-  if(plan?.sign!==sign&&!(moving&&plan?.flat&&plan.data===data)){plan=flatPlan(all,fixW,fixH,lo,hi,where);plan.sign=sign;plan.data=data}
-  fitScale=plan.u;fitFor='';if(fresh&&!survey)mapZ=homeZ();mapZ=Math.max(1,Math.min(zMax(),mapZ));const z=mapZ,level=levelNow(),slim=slimNow(),head=FLAT.text*(1-slim),named=Math.max(0,1-slim*1.7);plan.rowH=plan.rowFull+(SLIM_ROW-plan.rowFull)*slim;plan.mid=(plan.rowH+head)/2+3*(1-slim);scale=fitScale*z;const pad=survey?0:flatPad();plan.x0=FLAT.x0+pad;origin=lo-plan.x0/scale;if(!moving)boxG=level>3||grip&&!survey?1:0;
+  if(plan?.sign!==sign&&!(moving&&plan?.flat&&plan.data===data)){const keep=plan?.flat&&plan.where===where&&plan.levels&&mapZ>1.001?plan.keep:null;plan=flatPlan(all,fixW,fixH,lo,hi,where);plan.where=where;plan.keep=keep;plan.sign=sign;plan.data=data}
+  fitScale=plan.u;fitFor='';if(fresh&&!survey)mapZ=homeZ();mapZ=Math.max(1,Math.min(zMax(),mapZ));const z=mapZ,level=levelNow(),slim=slimNow(),head=FLAT.text*(1-slim),named=Math.max(0,1-slim*1.7);plan.rowH=plan.rowFull+(SLIM_ROW-plan.rowFull)*slim;plan.mid=(plan.rowH+head)/2+3*(1-slim);scale=fitScale*z;const pad=survey?0:flatPad();plan.x0=FLAT.x0+pad;origin=lo-plan.x0/scale;if(!moving)boxG=level>2||grip&&!survey?1:0;
   const X=d=>(d-origin)*scale,cards=[...plan.tasks.values()],tops=[FLAT.axis];
   for(const c of cards)c.open=flatOpen(c);for(let l=0;l<plan.lanes;l++)tops.push(tops.at(-1)+plan.rowH+Math.max(0,...cards.filter(c=>c.lane===l).map(c=>c.open*(c.steps.length*FLAT.step+12))));plan.tops=tops;
+  const lead=flatLead(cards,fixH);if(lead)for(let i=0;i<tops.length;i++)tops[i]+=lead;
   const nx=X(today()+.5),guess=forecast(state),bad=t=>isLate(t)||t.status==='차단',shownAt=c=>flatShown(c,level);
   for(const c of cards){Object.assign(c,flatMeasure(c,X,level));c.y=tops[c.lane]+(plan.rowH-head-FLAT.bar)/2+3*(1-slim);c.barY=c.y+head}
   const wants=Math.ceil(Math.max(X(hi+1)+14,...cards.map(c=>Math.max(c.x1+(slim>.5?0:c.textW),c.open?c.full:0)+10))),width=(wants-pad<W+4&&!pad?W:wants+pad),height=Math.max(H,tops.at(-1)+14,plan.need||0);
@@ -356,7 +365,7 @@ function drawFlat(vp,box,sides,all){
   for(const c of cards){
     const {t}=c,v=look(t),days=c.e-c.s+1,n=el('button','t-task '+v.cls+(shownAt(c)||bad(t)?'':' minor')+(detail?.id===t.id?' sel':''));n.style.cssText=`left:${c.x1}px;top:${c.y}px;width:${slim>.5?c.x2-c.x1:Math.max(c.x2-c.x1,c.textW-8)}px;height:${head+FLAT.bar}px`;
     const teamNote=teamsOfTask(t).filter(Boolean).join(', '),label=`${t.title} (${v.label}, ${t.owner||'담당 미정'}, ${span(t)}, ${days}일${t.slip?', 앞 작업이 늦어 '+t.slip+'일 밀림, 원래 '+span(t.plan):''}${t.over?', 계획보다 '+t.over+'일 늦게 완료':''}${teamNote?', 팀: '+teamNote:''})`;n.title=label;n.setAttribute('aria-label',label);
-    const stick=el('span','t-bar'),text=el('span','t-text'),b=marked('b','',v.icon,t.title);text.style.cssText=`top:${head-FLAT.text-2}px;opacity:${named}`;if(slim>.5){if(!c.lane)n.classList.add('first');text.style.setProperty('--dx',Math.min(0,W-12-c.x1-c.textW)+'px')}stick.style.cssText=`top:${head}px;width:${c.x2-c.x1}px;height:${FLAT.bar}px`;text.append(b);if(c.info)text.append(metaLine(c.info));if(c.next)text.style.maxWidth=Math.max(24,X(c.next.s+.08)-c.x1-8)+'px';
+    const stick=el('span','t-bar'),text=el('span','t-text'),b=marked('b','',v.icon,t.title);text.style.cssText=`top:${head-FLAT.text-2}px;opacity:${named}`;if(slim>.5){if(!c.lane&&tops[0]-FLAT.axis<24)n.classList.add('first');text.style.setProperty('--dx',Math.min(0,W-12-c.x1-c.textW)+'px')}stick.style.cssText=`top:${head}px;width:${c.x2-c.x1}px;height:${FLAT.bar}px`;text.append(b);if(c.info)text.append(metaLine(c.info));if(c.next)text.style.maxWidth=Math.max(24,X(c.next.s+.08)-c.x1-8)+'px';
     if(c.tail-c.x2>3){const tail=el('div','t-tail'+(c.open?' inside':''));tail.style.cssText=`left:${c.x2-3}px;top:${c.barY}px;width:${c.tail-c.x2+3}px;height:${FLAT.bar}px`;tail.title=tailTip(t);box.append(tail);marks.push({node:tail,ids:[t.id]})}
     if(c.open>.001){const frame=el('span','t-frame'),full=c.steps.length*FLAT.step+8,inner=Math.max(0,Math.min(1,(c.open-.3)/.7)),wide=c.x2-c.x1+14+(c.full-c.x2-7)*c.open;c.fr=c.x1-7+wide;frame.style.cssText=`width:${wide}px;height:${FLAT.text+FLAT.bar+10+full*c.open}px;opacity:${Math.min(1,c.open*4)}`;n.prepend(frame);n.classList.add('open');n.style.height=FLAT.text+FLAT.bar+full*c.open+'px';n.style.width=wide-8+'px';
       c.steps.forEach((s,i)=>{const k=stepLook(s),x=X(day(s.start)+.08)-c.x1,w=Math.max(8,X(day(s.end)+.78)-c.x1-x),q=el('span','t-step '+k.cls),bar=el('i'),name=marked('span','',k.icon,s.title);bar.style.width=w+'px';name.style.cssText=`left:${c.names[i].x-c.x1-x}px;width:${c.names[i].w}px`;q.style.cssText=`left:${x}px;top:${FLAT.text+FLAT.bar+7+i*FLAT.step*(.55+.45*c.open)}px;width:${w}px;height:16px;opacity:${inner}`;q.append(bar,name);if(k.cls==='st-late'&&c.tail-c.x1-x-w>3){const over=el('em');over.style.cssText=`left:${w-2}px;width:${c.tail-c.x1-x-w+2}px`;q.append(over)}q.title=`${s.title} (${k.label}, ${span(s)})`;n.append(q)})}
@@ -382,8 +391,10 @@ function drawFlat(vp,box,sides,all){
   seen=shown.size?shown:new Set(['-']);
   if(!all.length){const e=el('div','empty');e.append(el('h2','',currentView()==='missions'?'맡은 작업이 없습니다.':'아직 작업이 없습니다.'),el('p','','작업을 추가하면 기간 막대가 생기고, 앞뒤 작업이 선으로 이어집니다.'));box.append(e)}
   sides.replaceChildren();[...$('levels').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===level)));$('zoomOut').disabled=mapZ<=1.001;$('zoomIn').disabled=mapZ>=plan.max*.999;
-  const heldTask=held&&all.find(t=>t.id===held);board.classList.toggle('held',!!heldTask);$('levelNote').textContent=heldTask?'‘'+heldTask.title+'’과(와) 이어진 작업 '+all.filter(t=>t.id!==held&&chainOf(held).has(t.id)).length+'개 · 여백을 누르면 풀립니다':slim>.5?'커서를 올리면 작업 이름이 나타납니다':all.length&&level<4?'확대하면 담당자와 세부 단계가 나타납니다':'';
-  addAsks(box,c=>[c.x1+1,c.barY-1.5],d=>[Math.max(4,Math.min(width-20,X(d+.5)-8)),27]);addIdeaButtons(box,c=>[c.x1,c.barY+FLAT.bar+10]);
+  const heldTask=held&&all.find(t=>t.id===held);board.classList.toggle('held',!!heldTask);$('levelNote').textContent=heldTask?'‘'+heldTask.title+'’과(와) 이어진 작업 '+all.filter(t=>t.id!==held&&chainOf(held).has(t.id)).length+'개 · 여백을 누르면 풀립니다':slim>.5?'커서를 올리면 작업 이름이 나타납니다':all.length&&level<3?'확대하면 담당자와 세부 단계가 나타납니다':'';
+  // '전체'에서는 이름이 없으므로 문제발생 아이콘을 막대 앞머리에 단다. 결정 물음표는 그 옆에 둔다.
+  const warned=c=>slim>.5&&bad(c.t);for(const c of cards)if(warned(c)){const n=el('span','t-warn');n.append(icon('late'));n.style.cssText=`left:${c.x1-2}px;top:${c.barY-2.5}px;opacity:${slim*2-1}`;box.append(n);marks.push({node:n,ids:[c.t.id]})}
+  addAsks(box,c=>[c.x1+(warned(c)?20:1),c.barY-1.5],d=>[Math.max(4,Math.min(width-20,X(d+.5)-8)),27]);addIdeaButtons(box,c=>[c.x1,c.barY+FLAT.bar+10]);
   $('nudges').classList.toggle('hidden',width<=W+1);highlight();
 }
 // ── 왼쪽 네 칸을 타임라인 안으로(12-31 22:26 사용자)
