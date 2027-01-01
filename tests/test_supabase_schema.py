@@ -238,7 +238,7 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(psql(f"select count(*) from public.project_discord where project_id = '{self.pid}'"), '0')
 
     def names(self):
-        rows = psql(f"select name, user_id, main from public.project_names where project_id = '{self.pid}' order by name")
+        rows = psql(f"select name, user_id, main from public.project_names where project_id = '{self.pid}' order by name collate \"C\"")
         return [tuple(r.split('|')) for r in rows.splitlines()]
 
     def test_names_follow_members(self):
