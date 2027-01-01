@@ -89,7 +89,7 @@ def validate(state):
             text(item, 'note')
             if group == 'tasks':
                 dates(item)
-                text(item, 'owner', limit=100)
+                text(item, 'owner', limit=500)
                 if item.get('status') not in STATUSES:
                     raise ValueError('작업 상태가 올바르지 않습니다.')
                 steps = item.get('steps', [])

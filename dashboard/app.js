@@ -19,7 +19,7 @@ const text=(v,max=3000,required=false)=>{if(typeof v!=='string'||v.length>max||r
 const dateValue=v=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(day(v))||iso(day(v))!==v)throw new Error('올바른 날짜를 입력하세요.');return day(v)};
 const dates=o=>{const a=dateValue(o.start),b=dateValue(o.end);if(a>b||b-a>3650)throw new Error('종료일은 시작일 이후이며 기간은 10년 이내여야 합니다.')};
 for(const k of ['title','purpose','success'])text(s.project[k],3000,k==='title');dates(s.project);const teams=s.project.teams??[];if(!Array.isArray(teams)||teams.length>50)throw new Error('팀은 50개까지 만들 수 있습니다.');for(const t of teams){if(!t||!Array.isArray(t.members)||t.members.length>200)throw new Error('팀의 형식이 올바르지 않습니다.');text(t.name,50,true);for(const m of t.members)text(m,100,true)}
-const ids=new Set();for(const kind of ['goals','tasks','decisions']){if(!Array.isArray(s[kind])||s[kind].length>500)throw new Error('항목은 종류별 500개까지 저장할 수 있습니다.');for(const item of s[kind]){if(!item||typeof item!=='object')throw new Error('항목 형식이 올바르지 않습니다.');text(item.id,100,true);text(item.title,200,true);text(item.note??'');if(ids.has(item.id))throw new Error('중복된 항목 ID입니다.');ids.add(item.id);if(kind==='tasks'){dates(item);text(item.owner??'',100);if(!Object.hasOwn(colors,item.status))throw new Error('작업 상태가 올바르지 않습니다.');const steps=item.steps??[];if(!Array.isArray(steps)||steps.length>50)throw new Error('세부 계획은 작업마다 50개까지 저장할 수 있습니다.');for(const s of steps){if(!s||typeof s!=='object')throw new Error('세부 계획의 형식이 올바르지 않습니다.');text(s.id,100,true);text(s.title,200,true);dates(s);if(typeof s.done!=='boolean')throw new Error('세부 계획의 완료 상태가 올바르지 않습니다.')}}else{dateValue(item.due);if(typeof item.done!=='boolean')throw new Error('완료 상태가 올바르지 않습니다.')}}}
+const ids=new Set();for(const kind of ['goals','tasks','decisions']){if(!Array.isArray(s[kind])||s[kind].length>500)throw new Error('항목은 종류별 500개까지 저장할 수 있습니다.');for(const item of s[kind]){if(!item||typeof item!=='object')throw new Error('항목 형식이 올바르지 않습니다.');text(item.id,100,true);text(item.title,200,true);text(item.note??'');if(ids.has(item.id))throw new Error('중복된 항목 ID입니다.');ids.add(item.id);if(kind==='tasks'){dates(item);text(item.owner??'',500);if(!Object.hasOwn(colors,item.status))throw new Error('작업 상태가 올바르지 않습니다.');const steps=item.steps??[];if(!Array.isArray(steps)||steps.length>50)throw new Error('세부 계획은 작업마다 50개까지 저장할 수 있습니다.');for(const s of steps){if(!s||typeof s!=='object')throw new Error('세부 계획의 형식이 올바르지 않습니다.');text(s.id,100,true);text(s.title,200,true);dates(s);if(typeof s.done!=='boolean')throw new Error('세부 계획의 완료 상태가 올바르지 않습니다.')}}else{dateValue(item.due);if(typeof item.done!=='boolean')throw new Error('완료 상태가 올바르지 않습니다.')}}}
 const tasks=new Map(s.tasks.map(t=>[t.id,t])),goals=new Set(s.goals.map(g=>g.id));
 const horizon=[day(s.project.start),day(s.project.end),...s.tasks.flatMap(t=>[day(t.start),day(t.end)])];if(Math.max(...horizon)-Math.min(...horizon)>3650)throw new Error('전체 시간 범위는 10년 이내여야 합니다.');
 for(const t of s.tasks){if(t.also!==undefined&&(!Array.isArray(t.also)||t.also.length>50||t.also.some(x=>typeof x!=='string')))throw new Error('앞 작업 목록이 올바르지 않습니다.');if(t.size&&!SIZES[t.size])throw new Error('작업 크기가 올바르지 않습니다.');const seen=new Set(),queue=predsOf(t);while(queue.length){const p=queue.pop();if(!tasks.has(p)||p===t.id)throw new Error('선행 작업이 없거나 순환 관계입니다.');if(seen.has(p))continue;seen.add(p);queue.push(...predsOf(tasks.get(p)))}if(predsOf(t).some(p=>t.start<tasks.get(p).end))throw new Error('후속 작업 시작일은 선행 작업 종료일 이후여야 합니다.');if(t.goal&&!goals.has(t.goal))throw new Error('연결된 목표가 없습니다.')}
@@ -213,7 +213,7 @@ function renderDetail(){
   if(kind==='tasks'){
     const v=look(item),preds=state.tasks.filter(t=>predsOf(item).includes(t.id)),next=state.tasks.filter(t=>predsOf(t).includes(id)),goal=state.goals.find(g=>g.id===item.goal);
     head.append(marked('span','badge '+v.cls,v.icon,v.label),el('h1','',item.title));
-    fact('담당자',item.owner||'담당 미정');if(teamsOfTask(item).length>1)fact('함께하는 팀',teamsOfTask(item).map(k=>k||'팀 미정').join(', '));fact('기간',span(item)+' ('+(day(item.end)-day(item.start)+1)+'일)');
+    fact('담당자',item.owner||'담당 미정',...unlinkedNote(item));if(teamsOfTask(item).length>1)fact('함께하는 팀',teamsOfTask(item).map(k=>k||'팀 미정').join(', '));fact('기간',span(item)+' ('+(day(item.end)-day(item.start)+1)+'일)');
     fact('크기',sizeOf(item)+' 작업'+(SIZES[item.size]?'':' (기간으로 자동)'));fact('앞 작업',...(preds.length?preds.map(t=>jump('tasks',t)):['없음']));fact('다음 작업',...(next.length?next.map(t=>jump('tasks',t)):['없음']));if(goal)fact('목표',jump('goals',goal));
     const seg=el('div','segments');for(const name of Object.keys(colors)){const b=el('button','',named(name));b.dataset.status=name;b.setAttribute('aria-pressed',item.status===name?'true':'false');b.onclick=()=>item.status===name||change('tasks',id,{status:name},'상태를 ‘'+named(name)+'’(으)로 바꿨습니다.');seg.append(b)}
     parts.push(section('상태',seg),planSection(item));
@@ -290,12 +290,12 @@ for(const t of document.querySelectorAll('.tab'))t.onclick=()=>go(t.dataset.view
 $('brand').onclick=()=>go('projects');$('goDashboard').onclick=()=>go('dashboard');$('goLeader').onclick=()=>go('leader');$('goMissions').onclick=()=>go('missions');
 if(typeof globalThis.addEventListener==='function')globalThis.addEventListener('hashchange',()=>route());
 function stat(n,label){const s=el('span');s.append(el('strong','',String(n)),label);return s}
-function me(){if(cloudMode)return cloud.name;try{return (localStorage.getItem(meKey)||'').trim()}catch(_){return ''}}
+function me(pid=projectId){if(cloudMode)return cloud.nameIn(pid);try{return (localStorage.getItem(meKey)||'').trim()}catch(_){return ''}}
 const lateTasks=s=>s.tasks.filter(t=>t.status==='차단'||(t.status!=='완료'&&day(t.end)<today()));
 // 내 프로젝트 목록: 프로젝트마다 기간, 내 임무, 결정 대기를 보여 주고 누르면 그 프로젝트의 처음 시작 창으로 간다.
 async function refreshProjects(){try{projects=await request('projects');renderProjects()}catch(e){toast(e.message);$('projectList').replaceChildren(el('p','error',e.message))}}
 function renderProjects(){const who=me();const names=[...new Set(projects.flatMap(p=>p.state.tasks.flatMap(ownersOf)))].sort((a,b)=>a.localeCompare(b,'ko'));$('meOptions').replaceChildren(...names.map(n=>{const o=el('option');o.value=n;return o}));
-const mine=p=>p.state.tasks.filter(t=>who&&ownersOf(t).includes(who));const sorted=[...projects].sort((a,b)=>(mine(b).length>0)-(mine(a).length>0));$('projectList').replaceChildren();
+const mine=p=>{const who=me(p.id);return p.state.tasks.filter(t=>who&&ownersOf(t).includes(who))};const sorted=[...projects].sort((a,b)=>(mine(b).length>0)-(mine(a).length>0));$('projectList').replaceChildren();
 for(const p of sorted){const s=p.state,my=mine(p),late=new Set(lateTasks(s).map(t=>t.id)),b=el('button','entry project-card');b.append(el('span','eyebrow',s.project.start+' ~ '+s.project.end),el('b','',s.project.title),el('span','muted purpose-line',s.project.purpose));const st=el('span','entry-stats');if(who)st.append(stat(my.filter(t=>t.status!=='완료').length,'내 임무'),stat(my.filter(t=>late.has(t.id)).length,'내 문제발생'));st.append(stat(s.decisions.filter(d=>!d.done).length,'결정 대기'),stat(s.tasks.length,'전체 작업'));const count=s.tasks.filter(t=>t.status==='완료').length;
 const meter=el('progress');meter.max=s.tasks.length||1;meter.value=count;meter.setAttribute('aria-label','작업 완료율');
 b.append(st,meter,el('span','muted',count+' / '+s.tasks.length+' 완료'));b.onclick=()=>go('home',p.id);$('projectList').append(b)}
@@ -305,15 +305,15 @@ let filterMode=0,expanded=false;
 $('finder').oninput=()=>{if($('finder').value&&filterMode===0)filterMode=3;expanded=false;drawQueue()};
 $('clearFind').onclick=()=>{$('finder').value='';filterMode=0;expanded=false;drawQueue()};
 function drawQueue(){
-const who=me(),q=($('finder').value||'').trim().toLowerCase(),all=projects.flatMap(p=>p.state.tasks.map(t=>({p,t}))).filter(({p,t})=>[p.state.project.title,t.title,t.owner].join(' ').toLowerCase().includes(q));
-const modes=[['내 할 일',t=>who&&ownersOf(t).includes(who)&&t.status!=='완료'],['문제발생',t=>isLate(t)||t.status==='차단'],['오늘 마감',t=>day(t.end)===today()&&t.status!=='완료'],['전체',()=>true]];
+const q=($('finder').value||'').trim().toLowerCase(),all=projects.flatMap(p=>p.state.tasks.map(t=>({p,t}))).filter(({p,t})=>[p.state.project.title,t.title,t.owner].join(' ').toLowerCase().includes(q));
+const modes=[['내 할 일',(t,p)=>{const who=me(p.id);return who&&ownersOf(t).includes(who)&&t.status!=='완료'}],['문제발생',t=>isLate(t)||t.status==='차단'],['오늘 마감',t=>day(t.end)===today()&&t.status!=='완료'],['전체',()=>true]];
 const active=filterMode;
 $('filters').replaceChildren();
-modes.forEach(([title,test],i)=>{const b=el('button','back',title+'  '+all.filter(({t})=>test(t)).length);b.setAttribute('aria-pressed',active===i);b.onclick=()=>{filterMode=i;expanded=false;drawQueue();$('filters').children[i]?.focus()};$('filters').append(b)});
-const rows=all.filter(({t})=>modes[active][1](t)).sort((a,b)=>(a.t.status==='완료')-(b.t.status==='완료')||a.t.end.localeCompare(b.t.end));
+modes.forEach(([title,test],i)=>{const b=el('button','back',title+'  '+all.filter(({p,t})=>test(t,p)).length);b.setAttribute('aria-pressed',active===i);b.onclick=()=>{filterMode=i;expanded=false;drawQueue();$('filters').children[i]?.focus()};$('filters').append(b)});
+const rows=all.filter(({p,t})=>modes[active][1](t,p)).sort((a,b)=>(a.t.status==='완료')-(b.t.status==='완료')||a.t.end.localeCompare(b.t.end));
 $('myWorkPanel').classList.remove('hidden');$('queueTitle').textContent=modes[active][0]+' · 마감일순';
 const box=$('myWork');box.replaceChildren();
-if(!rows.length)box.append(el('p','muted',q?'일치하는 작업이 없습니다.':active===0&&!who?'오른쪽 위 ‘내 계정’에서 이름을 정하면 내 할 일이 보입니다.':'해당 작업이 없습니다.'));
+if(!rows.length)box.append(el('p','muted',q?'일치하는 작업이 없습니다.':active===0&&!me()?'오른쪽 위 ‘내 계정’에서 이름을 정하면 내 할 일이 보입니다.':'해당 작업이 없습니다.'));
 for(const {p,t} of rows.slice(0,expanded?undefined:5)){
  const v=look(t),b=el('button','fbTask'),info=el('span'),d=day(t.end)-today();
  info.append(el('strong','',t.title),el('small','',p.state.project.title+' · '+(t.owner||'미배정')));
@@ -324,22 +324,22 @@ if(rows.length>5){const more=el('button','link',expanded?'접기':'나머지 '+(
 }
 function projectNote(who){if(!projects.length)$('projectList').append(el('p','muted','아직 프로젝트가 없습니다. 새 프로젝트를 만들어 시작하세요.'));$('projectsNote').textContent=who?who+' 님 기준으로 내 임무를 셉니다. 내 작업이 있는 프로젝트가 먼저 보입니다.':'‘내 계정’에서 이름을 정하면 프로젝트마다 내 임무 수를 보여 줍니다.'}
 // 내 계정: 이름, 로그인 정보, 로그아웃. 로그인이 없는 방식에서는 이름만 이 브라우저에 저장한다.
-$('account').onclick=()=>{$('me').value=me();$('accountError').textContent='';$('accountLogin').classList.toggle('hidden',!cloudMode);if(cloudMode)$('accountEmail').textContent=cloud.email||'이메일 정보 없음';$('accountDialog').showModal()};
+$('account').onclick=()=>{$('me').value=cloudMode?cloud.name:me();$('accountError').textContent='';$('accountLogin').classList.toggle('hidden',!cloudMode);if(cloudMode)$('renameNote').textContent='이름을 바꾸면 내가 맡은 작업의 담당자 이름도 함께 바뀝니다.';if(cloudMode)$('accountEmail').textContent=cloud.email||'이메일 정보 없음';$('accountDialog').showModal()};
 $('closeAccount').onclick=()=>$('accountDialog').close();
 // 프로젝트 설정: 팀 채팅 연결과 팀원. 프로젝트 홈에서만 연다.
-function openProjectSettings(){renderGroups();$('projectDialog').showModal()}
+function openProjectSettings(){renderGroups();renderNames();$('projectDialog').showModal()}
 $('projectSettings').onclick=openProjectSettings;
 $('closeProjectSettings').onclick=()=>$('projectDialog').close();
 // 사이드바 바깥을 누르면 닫는다.
 for(const d of [$('accountDialog'),$('projectDialog')])d.onpointerdown=e=>{if(e.target===d&&e.clientX<d.getBoundingClientRect().left)d.close()};
 $('accountForm').onsubmit=async e=>{
   e.preventDefault();const name=$('me').value.trim(),save=$('saveName');$('accountError').textContent='';
-  if(name===me())return $('accountDialog').close();
+  if(name===(cloudMode?cloud.name:me()))return $('accountDialog').close();
   save.disabled=true;
   try{
     if(cloudMode)await cloud.rename(name);else try{localStorage.setItem(meKey,name)}catch(_){throw new Error('이 브라우저에 이름을 저장하지 못했습니다.')}
     $('accountDialog').close();toast('이름을 바꿨습니다.');
-    if(state){render();loadTeam()}else renderProjects();
+    if(state){if(cloudMode)await load();else render();loadTeam()}else if(cloudMode)await refreshProjects();else renderProjects();
   }catch(err){$('accountError').textContent=err.message}finally{save.disabled=false}
 };
 $('logoutOthers').onclick=async()=>{const b=$('logoutOthers');b.disabled=true;$('accountError').textContent='';try{await cloud.logoutOthers();toast('다른 기기에서 모두 로그아웃했습니다.')}catch(e){$('accountError').textContent=e.message}finally{b.disabled=false}};
@@ -354,7 +354,7 @@ const late=issues(),pending=state.decisions.filter(d=>!d.done);$('dashStats').re
 const list=members(),saved=savedMember(),who=list.includes(saved)?saved:(list[0]??'');$('missionEntryTitle').textContent=list.length?(who||'담당 미정')+' 님의 임무':'내 임무';$('missionStats').replaceChildren();if(list.length){for(const [title,,items] of missionGroups(who).slice(0,3))$('missionStats').append(stat(items.length,title))}else $('missionStats').append(el('span','','담당자가 지정된 작업이 없습니다'));
 const todo=[...late.map(t=>({kind:'tasks',id:t.id,title:t.title,when:t.end,label:'문제발생'})),...pending.map(d=>({kind:'decisions',id:d.id,title:d.title,when:d.due,label:'결정 대기'}))].sort((a,b)=>a.when.localeCompare(b.when)).slice(0,6);
 $('homeTodo').replaceChildren();for(const t of todo){const b=el('button','line');b.append(el('span','',t.title),el('span','muted',t.label+' · '+t.when));b.onclick=()=>openDetail(t.kind,t.id);$('homeTodo').append(b)}if(!todo.length)$('homeTodo').append(el('p','muted','문제가 생긴 작업이나 결정 대기가 없습니다.'))}
-function members(){return [...new Set([...(cloudMode?[cloud.name]:[]),...state.tasks.flatMap(t=>ownersOf(t).length?ownersOf(t):[''])])].sort((a,b)=>a===''?1:b===''?-1:a.localeCompare(b,'ko'))}
+function members(){return [...new Set([...(cloudMode?[me()]:[]),...state.tasks.flatMap(t=>ownersOf(t).length?ownersOf(t):[''])])].sort((a,b)=>a===''?1:b===''?-1:a.localeCompare(b,'ko'))}
 let chosenMember=null;
 function savedMember(){return chosenMember!==null?chosenMember:me()}
 function missionGroups(who){const mine=state.tasks.filter(t=>who?ownersOf(t).includes(who):!ownersOf(t).length).sort((a,b)=>a.end.localeCompare(b.end)||a.title.localeCompare(b.title,'ko'));const late=new Set(issues().map(t=>t.id));return [['문제발생','mIssue',mine.filter(t=>late.has(t.id))],['진행 중','mDoing',mine.filter(t=>!late.has(t.id)&&t.status==='진행 중')],['예정','mTodo',mine.filter(t=>!late.has(t.id)&&t.status==='예정')],['완료','mDone',mine.filter(t=>t.status==='완료')]]}
@@ -385,7 +385,7 @@ function renderInbox(){const panel=$('inboxPanel'),setup=$('discordSetup');if(!p
 panel.classList.remove('hidden');setup.classList.remove('hidden');if(document.activeElement!==$('channelId'))$('channelId').value=inbox.channel_id;
 const status=!inbox.discord_ready?'앱 서버에 Discord·Gemini 보안 비밀이 없습니다':!inbox.channel_id?'채널 연결 전':inbox.syncing?'가져오는 중… (1~2분)':inbox.last_error?'가져오기 실패: '+inbox.last_error:inbox.last_sync?(inbox.channel_name?'#'+inbox.channel_name+' ':'')+'연결됨 · 마지막 확인 '+kst(inbox.last_sync)+' · 10분마다 새 대화 확인':'연결됨 · 아직 가져오기 전';$('chatStatus').textContent=status;$('chatLink').textContent='팀 채팅 · Discord ('+(inbox.channel_id?'연결됨':'연결 전')+')';$('syncDiscord').disabled=!!inbox.syncing;
 const proposed=inbox.candidates.filter(c=>c.status==='proposed').sort((a,b)=>(a.kind===b.kind?0:a.kind==='task'?-1:1)||(a.fields.due||'9').localeCompare(b.fields.due||'9'));$('inboxCount').textContent=proposed.length;const list=$('inboxList');list.replaceChildren();
-const candRow=c=>{const row=el('div','cand'),info=el('div');info.append(el('b','',c.title));const f=c.fields||{},meta=[f.due&&'기한 '+f.due,f.owner_hint&&'담당 '+f.owner_hint].filter(Boolean).join(' · ');if(meta)info.append(el('div','meta',meta));if(f.description)info.append(el('div','meta',f.description));for(const e of (c.evidence||[]).slice(0,2)){if(!/^https:\/\/discord\.com\//.test(e.url||''))continue;const a=el('a','','대화 보기');a.href=e.url;a.target='_blank';a.rel='noopener';info.append(a,document.createTextNode(' '))}
+const candRow=c=>{const row=el('div','cand'),info=el('div');info.append(el('b','',c.title));const f=c.fields||{},meta=[f.due&&'기한 '+f.due,f.owner_hint&&'담당 '+(cloudMode?cloud.nameFor(projectId,f.owner_hint):f.owner_hint)].filter(Boolean).join(' · ');if(meta)info.append(el('div','meta',meta));if(f.description)info.append(el('div','meta',f.description));for(const e of (c.evidence||[]).slice(0,2)){if(!/^https:\/\/discord\.com\//.test(e.url||''))continue;const a=el('a','','대화 보기');a.href=e.url;a.target='_blank';a.rel='noopener';info.append(a,document.createTextNode(' '))}
 const acts=el('div','acts'),ok=el('button','primary','추가'),no=el('button','','거절');ok.onclick=()=>decide(c,'accept');no.onclick=()=>decide(c,'reject');acts.append(ok,no);row.append(el('span','kind'+(c.kind==='goal'?' goal':''),c.kind==='goal'?'목표':'할 일'),info,acts);return row};list.append(...proposed.map(candRow));$('dashInboxPanel').classList.toggle('hidden',!proposed.length);$('dashInboxCount').textContent=proposed.length;$('dashInbox').replaceChildren(...proposed.slice(0,3).map(candRow));
 if(!proposed.length)list.append(el('p','muted',inbox.channel_id?'지금 확인할 제안이 없습니다.':'오른쪽 위 ‘프로젝트 설정’에서 Discord 채널을 연결하면 대화에서 찾은 할 일이 여기에 뜹니다.'));
 const handled=inbox.candidates.filter(c=>c.status!=='proposed').slice(-3).reverse();for(const c of handled)list.append(el('div','done-line',(c.status==='accepted'?'추가함 · ':'거절함 · ')+c.title));
@@ -394,7 +394,7 @@ const n=proposed.length,alert=$('discordAlert');if(alert){alert.classList.toggle
 // 제안을 목표·작업 모양으로 바꾼다. 서버 방식에서는 dashboard/inbox.py의 to_item이 같은 일을 한다.
 function proposalItem(c){const f=c.fields||{},links=(c.evidence||[]).slice(0,3).map(e=>e.url).filter(Boolean),note=[f.description,links.length&&'Discord 대화에서 추가 · 근거:',...links].filter(Boolean).join('\n').slice(0,3000),now=iso(today());
 if(c.kind==='goal')return {title:c.title,note,done:false,due:f.due||state.project.end};
-const end=f.due||iso(today()+7);return {title:c.title,note,start:end<now?end:now,end,owner:f.owner_hint||'',status:'예정',predecessor:'',goal:state.goals.some(g=>g.id===f.parent_goal_id)?f.parent_goal_id:''}}
+const end=f.due||iso(today()+7);return {title:c.title,note,start:end<now?end:now,end,owner:cloudMode?cloud.nameFor(projectId,f.owner_hint||''):f.owner_hint||'',status:'예정',predecessor:'',goal:state.goals.some(g=>g.id===f.parent_goal_id)?f.parent_goal_id:''}}
 async function decide(c,action){try{const r=await post(inboxPath(),{action,id:c.id,...(cloudMode&&action==='accept'?{item:proposalItem(c)}:{})});seenProposed?.delete(c.id);if(r.state)state=r.state;if(detail?.id===ideaId(c))detail=r.state?{kind:'tasks',id:'dc_'+c.id.replace(/^cand_/,'')}:null;const kept=focus&&detail;setInbox(r.inbox);if(state)render();if(kept&&stacked())showFocus();toast(action==='accept'?(c.kind==='goal'?'목표로':'작업으로')+' 추가했습니다: '+c.title:'거절했습니다. 같은 제안은 다시 뜨지 않습니다.')}catch(e){toast(e.message);loadInbox()}}
 $('linkChannel').onclick=async()=>{const v=$('channelId').value.trim().replace(/^.*\/(\d+)\/?$/,'$1');try{setInbox(await post(inboxPath(),{action:'link',channel_id:v}));scheduleInbox();toast(v?cloudMode?'채널을 연결했습니다. 최근 대화를 살펴보고 있습니다.':'채널을 연결했습니다. 지금 가져오기를 누르거나 10분 뒤 자동 확인을 기다리세요.':'채널 연결을 해제했습니다.')}catch(e){toast(e.message)}};
 $('syncDiscord').onclick=async()=>{try{setInbox(await post(inboxPath(),{action:'sync'}));scheduleInbox()}catch(e){toast(e.message)}};
@@ -449,8 +449,23 @@ function renderGroups(){
   }));
   if(!people.length)list.append(el('p','muted','작업에 담당자를 정하면 여기에 나옵니다.'));
 }
+// 이름 연결: 작업이나 Discord 제안에 적힌 이름 가운데 팀원 계정과 이어지지 않은 것을 보여 주고, 팀장이 누구인지 고른다.
+const unlinked=list=>cloudMode?[...new Set(list)].filter(n=>n&&!cloud.isLinked(projectId,n)):[];
+function unlinkedNote(t){const list=unlinked(ownersOf(t));if(!list.length)return [];const text=list.join(', ')+': 팀원 계정과 연결 안 됨';
+  if(role()!=='owner')return [el('div','muted',text)];const b=el('button','link',text+' · 연결하기');b.onclick=()=>{openProjectSettings();$('namePanel').scrollIntoView()};return [b]}
+async function linkName(name,member,done){try{await cloud.linkName(projectId,name,member);await load();await loadTeam();renderInbox();toast(done)}catch(e){toast(e.message);renderNames()}}
+function renderNames(){
+  const box=$('nameList'),owner=role()==='owner',list=!cloudMode||!team||!state?[]:unlinked([...state.tasks.flatMap(ownersOf),...teamsOf().flatMap(t=>t.members),...(inbox?.candidates||[]).filter(c=>c.status==='proposed').flatMap(c=>ownersOf({owner:c.fields?.owner_hint}))]);
+  $('namePanel').classList.toggle('hidden',!owner||!list.length);if(!owner)return;
+  box.replaceChildren(...list.map(name=>{
+    const row=el('label','group-row'),pick=el('select');
+    for(const [value,label] of [['','연결 안 함'],...team.members.map(m=>[m.id,m.name])]){const o=el('option','',label);o.value=value;pick.append(o)}
+    pick.onchange=()=>{const m=team.members.find(m=>m.id===pick.value);if(m)linkName(name,m.id,'이름을 연결했습니다: '+name+' → '+m.name)};
+    row.append(el('span','',name),pick);return row;
+  }));
+}
 function renderTeam(){
-  renderGroups();
+  renderGroups();renderNames();
   $('teamPanel').classList.toggle('hidden',!cloudMode||!team);if(!team)return;
   const owner=team.members.some(m=>m.me&&m.role==='owner');
   $('teamList').replaceChildren();$('teamNames').replaceChildren(...team.members.map(m=>{const o=el('option');o.value=m.name;return o}));
@@ -462,6 +477,8 @@ function renderTeam(){
       row.append(b);
     }
     $('teamList').append(row);
+    for(const name of m.also||[]){const line=el('div','also-name');line.append(el('span','muted','같은 사람으로 보는 이름: '+name));
+      if(owner){const b=el('button','link','연결 풀기');b.onclick=()=>linkName(name,null,'이름 연결을 풀었습니다: '+name);line.append(b)}$('teamList').append(line)}
   }
   $('inviteBox').classList.toggle('hidden',!owner);
   $('inviteLink').value=team.invite?inviteUrl(team.invite.code):'';$('inviteLink').classList.toggle('hidden',!team.invite);
