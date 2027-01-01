@@ -191,7 +191,7 @@ body{background:var(--b-f6f7f9);word-break:keep-all}
 .also{border:1px solid var(--line);border-radius:10px;padding:8px 10px}.also summary{cursor:pointer;font-size:13px}.also label{display:flex;flex-direction:row;align-items:center;gap:7px;margin:6px 0 0;font-weight:400}.also input{width:auto;margin:0}
 @media(max-width:859px){.toolbar .levels button{padding:3px 7px}#levelNote{order:3;width:100%}}
 .via.bad{border-color:var(--l-f87171);color:var(--t-b91c1c)}.links.narrow .meta{white-space:nowrap;font-size:10px;letter-spacing:-.4px}
-@media(max-width:859px){#fit{display:none}.toolbar>.row{width:100%;justify-content:space-between}.toolbar .zoom{order:3;width:100%}.levels{flex:1}.toolbar .levels button{flex:1}}
+@media(max-width:859px){.toolbar>.row{width:100%;justify-content:space-between}.toolbar .zoom{order:3;width:100%}.levels{flex:1}.toolbar .levels button{flex:1}}
 .facts dd>*+*{margin-left:9px}
 
 /* ── 베타에서 더한 화면 ── */
@@ -279,7 +279,7 @@ body{background:var(--b-f6f7f9);word-break:keep-all}
 
 /* 내 임무: 고른 작업만 또렷하게, 다른 사람의 작업을 거치는 연결은 점선 */
 .dep.passing .wire{stroke-dasharray:5 5}.tree.focus :is(.t-task,.t-tail,.dep,.dep-stop):not(.picked){opacity:.1}.tree.focus .t-task:not(.picked){pointer-events:none}.tree.focus .t-task:not(.picked):focus-visible{opacity:.5}
-.board.focused :is(#levels,#fit,#focusRisk,#levelNote){display:none}#mineNote{padding-top:0}
+.board.focused :is(#levels,#focusRisk,#levelNote){display:none}#mineNote{padding-top:0}
 .board.focused .toolbar .row{margin-left:auto}.board.focused #nudges{display:none}
 #leaveFocus{display:none}.board.focused #leaveFocus{display:inline-flex}.tree.focus .near:not(.picked){opacity:.42}
 @media(min-width:860px){.peek-row{flex-wrap:nowrap}}
@@ -417,3 +417,10 @@ body{background:var(--b-f4f4f6)}#viewport,.flat .ruler,.tree .ruler{background:v
 #newTeamForm{display:flex;gap:8px;margin-top:10px}#newTeamForm input{flex:1;min-width:0;margin:0}#newTeamForm button{flex:none}
 .facts .wide-fact{grid-column:1/-1}.facts .wide-fact dd{margin-top:5px}
 .t-warn{position:absolute;z-index:6;box-sizing:border-box;width:19px;height:19px;border-radius:50%;border:1.5px solid var(--over-l);background:var(--b-ffffff);color:var(--over-t);display:grid;place-items:center;pointer-events:none}.t-warn .ico{width:12px;height:12px;margin:0;stroke-width:2}.t-warn.off{opacity:.18!important}.world.focus .t-warn:not(.picked){opacity:.08!important}
+/* 세부 단계의 막대는 큰 작업의 막대와 같은 색, 테두리, 빗금을 쓴다(1-2 사용자) */
+.t-step i{box-sizing:border-box;border:1px solid transparent}.flat .t-step i,.flat .t-step em{top:4px;height:8px;border-radius:4px}.flat .t-step em{border-radius:0 4px 4px 0}.tree:not(.flat) .t-step :is(i,em){width:7px}
+:root .t-step.st-done i{background:var(--done);border-color:var(--done-l)}:root .t-step.st-doing i{background:var(--do);border-color:var(--do-l)}:root .t-step.st-late i{background:var(--over);border-color:var(--over)}
+:root .t-step.st-todo i{background:var(--b-ffffff);border-color:var(--l-8b8f99)}[data-look=dark] .t-step.st-todo i{background:#1d1c1b;border-color:#8c8b8a}
+:root .t-task.st-idea .t-step i{background:var(--b-ffffff);border:1px dashed var(--l-75767f)}[data-look=dark] .t-task.st-idea .t-step i{background:#9c9b9a1f;border-color:#9c9b9a}
+:root .t-step em{background:repeating-linear-gradient(-45deg,var(--hatch) 0 2px,transparent 2px 6px) var(--hatch-bg)}
+.t-step.st-done .ico{color:var(--muted)}.t-step.st-doing .ico{color:var(--sig)}.t-step.st-late>span{color:var(--over-t)}

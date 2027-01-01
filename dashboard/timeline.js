@@ -159,7 +159,6 @@ function nearest(n){const [px,py]=middle(),s=spotAt(px,py),off=(a,x,b)=>Math.max
 function flyTask(id,level){if(!plan||!onBoard())return;const c=plan.tasks.get(id);if(!c)return;if(flat()){const z=Math.max(mapZ,plan.levels[(level||Math.min(2,c.rank))-1]);return fly(z,flatAim(c,z))}const need=plan.levels[(level||Math.min(2,c.rank))-1];fly(Math.max(mapZ,need),{bx:acrossOf(c,Math.max(mapZ,need)),v:Math.min((c.y+c.b)/2,c.y+viewport.clientHeight*.35/Math.max(mapZ,need))})}
 function setLevel(n){if(!plan)return;if(flat())return flatLevel(n);const c=detail?.kind==='tasks'&&plan.tasks.get(detail.id);if(n===1)return fly(1,stacked()?undefined:{bx:plan.width/2,v:0});fly(plan.levels[n-1],c?topOf(c,n):nearest(n))}
 $('zoomIn').onclick=()=>{if(plan&&focus)return fly(mapZ*1.35);if(plan){const n=levelNow();n<3?setLevel(n+1):fly(plan.max)}};$('zoomOut').onclick=()=>{if(plan&&focus)return fly(mapZ/1.35);if(plan){const n=levelNow(),at=plan.levels[n-1];setLevel(mapZ>at*1.05?n:Math.max(1,n-1))}};
-$('fit').onclick=()=>plan&&flat()?flatLevel(1):plan&&fly(1,{bx:plan.width/2,v:0});
 function focusTask(id){if(currentView()==='dashboard'&&!stacked())flyTask(id)}
 // 목록에서 고른 작업이 화면에 없거나 상자 안에 있으면 그 자리로 옮겨 간다.
 const baseOpen=openDetail;openDetail=function(kind,id){const out=baseOpen(kind,id);const go=()=>{if(kind!=='tasks'||focus||currentView()!=='dashboard'||stacked()||!plan)return;const c=plan.tasks.get(id);if(!c)return;const x=plan.x0+(c.x+c.w/2)*wide(mapZ)-viewport.scrollLeft,y=plan.y0+c.y*mapZ-viewport.scrollTop;if(levelNow()<Math.min(2,c.rank)||x<60||x>viewport.clientWidth-60||y<20||y>viewport.clientHeight-40)flyTask(id)};out?.then?out.then(go):go();return out};
@@ -234,7 +233,7 @@ const tailTip=t=>t.over?t.title+': 계획보다 '+t.over+'일 늦게 끝났습�
 // 'N일 밀림', 'N일 지남', 'N일 늦게 완료'만 빨간 글자로 나눠 담는다.
 const metaLine=text=>{const n=el('span','t-meta');n.append(...text.split(/(\d+일 (?:밀림|지남|늦게 완료))/).filter(Boolean).map(x=>/일 (밀림|지남|늦게 완료)$/.test(x)?el('span','late-note',x):x));return n};
 const slipNote=t=>t.over?t.over+'일 늦게 완료':t.slip?t.slip+'일 밀림':'';
-const FLAT={x0:26,axis:36,text:17,bar:14,step:20,side:36},flat=()=>!stacked();
+const FLAT={x0:26,axis:36,text:17,bar:14,step:20,side:36,gap:14,edge:72},flat=()=>!stacked();
 const inkOf=(()=>{let g=null;const known=new Map();return (text,font)=>{const k=font+text;if(!known.has(k)){g??=document.createElement('canvas').getContext('2d');g.font=font+' '+getComputedStyle(document.body).fontFamily;known.set(k,g.measureText(text).width)}return known.get(k)}})();
 const flatInfo=(t,level,full)=>{const days=day(t.end)-day(t.start)+1,late=[slipNote(t)||isLate(t)&&(today()-day(t.end))+'일 지남',t.status==='차단'&&'막힘'].filter(Boolean).join(' · ');return [full||level>2?(days>1?md(t.start)+'~'+md(t.end):md(t.start)):'',days+'일',late,level>1?teamText(t):'',level>2?t.owner||(teamText(t)?'':'담당 미정'):''].filter(Boolean).join(' · ')};
 const flatText=(t,info)=>Math.min(230,inkOf(t.title,'600 12.5px'))+inkOf(info,'11.5px')+(info?40:32);
@@ -300,11 +299,11 @@ const flatOff=(f,h,m,g)=>f<.25?f*4*m:f<.5?m+(f-.25)*4*(h-m):h+(f-.5)*2*g,flatPar
 const flatRowY=i=>{const T=plan.tops,n=T.length-1;if(n<1)return 0;i=Math.max(0,Math.min(n-.001,i));const k=Math.floor(i),h=plan.rowH;return T[k]+flatOff(i-k,h,plan.mid,Math.max(0,T[k+1]-T[k]-h))};
 const flatRowAt=y=>{const T=plan.tops,n=T.length-1;if(n<1)return 0;let k=0;while(k<n-1&&T[k+1]<=y)k++;const h=plan.rowH;return k+flatPart(Math.max(0,y-T[k]),h,plan.mid,T[k+1]-T[k]-h)};
 // 펼쳐진 뒤 작업 하나의 한가운데
-const flatMid=c=>{const h=plan.rowFull,g=c.steps.length?c.steps.length*FLAT.step+12:0;return c.row+flatPart((h+g)/2,h,(h+FLAT.text)/2+3,g)};
+const flatMid=c=>{const h=plan.rowFull,g=c.steps.length?c.steps.length*FLAT.step+12:0;return c.row+flatPart((h+g)/2,h,(h+FLAT.text)/2+3,g&&g+FLAT.gap)};
 const flatSpot=(px,py)=>({bx:flatRowAt(viewport.scrollTop+py),v:(viewport.scrollLeft+px-plan.x0)/mapZ});
 // hold: 확대하는 중. 위쪽 줄이 펼쳐진 만큼 더 내려갈 수 있게 아래 자리를 넓혀, 보던 줄이 밀리지 않게 한다.
 function flatPut(s,px,py,hold){
-  viewport.scrollLeft=plan.x0+s.v*mapZ-px;const H=viewport.clientHeight,T=plan.tops,end=T.at(-1)+14,most=Math.max(0,end-H),grown=Math.max(0,T.at(-1)-T[0]-SLIM_ROW*(T.length-1));
+  viewport.scrollLeft=plan.x0+s.v*mapZ-px;const H=viewport.clientHeight,T=plan.tops,end=T.at(-1)+14+plan.edge,most=Math.max(0,end-H),grown=Math.max(0,T.at(-1)-T[0]-SLIM_ROW*(T.length-1))+plan.edge;
   plan.spare=hold?grown:moving?(plan.spare||0)*.82:0;const y=Math.max(0,Math.min(most+plan.spare,s.top?viewport.scrollTop:flatRowY(s.bx)-py));plan.need=y>most?Math.ceil(y+H):0;world.style.height=Math.max(H,end,plan.need)+'px';viewport.scrollTop=y}
 // 고른 작업은 이름과 세부까지 합친 상자 전체의 한가운데가 화면 가운데에 온다(12-31 22:53 사용자). 맨 앞뒤 작업도 가운데에 올 수 있게 집중하는 동안만 양옆에 빈자리를 둔다.
 const flatPad=()=>Math.round(plan.half*grip);
@@ -334,9 +333,10 @@ function flatLevel(n){
   if(seenAt.length)return fly(z,{bx:inRows?s.bx:flatMid(seenAt.sort((a,b)=>Math.abs(a.row+.5-s.bx)-Math.abs(b.row+.5-s.bx))[0]),v:s.v});
   fly(z,best?flatAim(best,z):undefined)}
 // 작업 묶음이 화면의 위쪽에 몰리지 않고 세로 가운데에 오게 비워 둘 위쪽 자리(1-2 사용자).
+// 세부에서는 작업이 화면보다 길어도 위아래에 숨 쉴 자리(plan.edge)를 남긴다.
 // 확대해서 세부가 펼쳐지는 동안에는 커서가 가리키던 줄이 밀리지 않는 만큼만 줄이고, 작업 하나를 고르면 그 작업을 가운데에 둔다.
 function flatLead(cards,H){
-  const room=h=>Math.max(0,(H-FLAT.axis-14-h)/2),mid=room(plan.tops.at(-1)-FLAT.axis),most=Math.max(mid,room(plan.lanes*plan.rowH)),g=!survey&&moving&&zoomGrab;
+  const room=h=>Math.max(plan.edge,(H-FLAT.axis-14-h)/2),mid=room(plan.tops.at(-1)-FLAT.axis),most=Math.max(mid,room(plan.lanes*plan.rowH)),g=!survey&&moving&&zoomGrab;
   if(g&&!focus)plan.keep=g.s.top?plan.lead:g.py-flatRowY(g.s.bx);
   let lead=survey||plan.keep==null?mid:Math.max(mid,Math.min(most,plan.keep));
   const c=grip&&!survey&&cards.find(c=>c.t.id===(focus||left)?.id);if(c)lead+=(Math.max(0,H/2-flatRowY(flatMid(c)))-lead)*grip;
@@ -351,11 +351,11 @@ function drawFlat(vp,box,sides,all){
   if(plan?.sign!==sign&&!(moving&&plan?.flat&&plan.data===data)){const keep=plan?.flat&&plan.where===where&&plan.levels&&mapZ>1.001?plan.keep:null;plan=flatPlan(all,fixW,fixH,lo,hi,where);plan.where=where;plan.keep=keep;plan.sign=sign;plan.data=data}
   fitScale=plan.u;fitFor='';if(fresh&&!survey)mapZ=homeZ();mapZ=Math.max(1,Math.min(zMax(),mapZ));const z=mapZ,level=levelNow(),slim=slimNow(),head=FLAT.text*(1-slim),named=Math.max(0,1-slim*1.7);plan.rowH=plan.rowFull+(SLIM_ROW-plan.rowFull)*slim;plan.mid=(plan.rowH+head)/2+3*(1-slim);scale=fitScale*z;const pad=survey?0:flatPad();plan.x0=FLAT.x0+pad;origin=lo-plan.x0/scale;if(!moving)boxG=level>2||grip&&!survey?1:0;
   const X=d=>(d-origin)*scale,cards=[...plan.tasks.values()],tops=[FLAT.axis];
-  for(const c of cards)c.open=flatOpen(c);for(let l=0;l<plan.lanes;l++)tops.push(tops.at(-1)+plan.rowH+Math.max(0,...cards.filter(c=>c.lane===l).map(c=>c.open*(c.steps.length*FLAT.step+12))));plan.tops=tops;
+  for(const c of cards)c.open=flatOpen(c);for(let l=0;l<plan.lanes;l++)tops.push(tops.at(-1)+plan.rowH+Math.max(0,...cards.filter(c=>c.lane===l).map(c=>c.open*(c.steps.length*FLAT.step+12+FLAT.gap))));plan.tops=tops;plan.edge=FLAT.edge*boxG;
   const lead=flatLead(cards,fixH);if(lead)for(let i=0;i<tops.length;i++)tops[i]+=lead;
   const nx=X(today()+.5),guess=forecast(state),bad=t=>isLate(t)||t.status==='차단',shownAt=c=>flatShown(c,level);
   for(const c of cards){Object.assign(c,flatMeasure(c,X,level));c.y=tops[c.lane]+(plan.rowH-head-FLAT.bar)/2+3*(1-slim);c.barY=c.y+head}
-  const wants=Math.ceil(Math.max(X(hi+1)+14,...cards.map(c=>Math.max(c.x1+(slim>.5?0:c.textW),c.open?c.full:0)+10))),width=(wants-pad<W+4&&!pad?W:wants+pad),height=Math.max(H,tops.at(-1)+14,plan.need||0);
+  const wants=Math.ceil(Math.max(X(hi+1)+14,...cards.map(c=>Math.max(c.x1+(slim>.5?0:c.textW),c.open?c.full:0)+10))),width=(wants-pad<W+4&&!pad?W:wants+pad),height=Math.max(H,tops.at(-1)+14+plan.edge,plan.need||0);
   box.replaceChildren();box.className='world tree flat lv'+level+(slim>.5?' slim':'');box.style.width=width>W?width+'px':'100%';box.style.height=height+'px';
   const ruler=el('div','ruler');ruler.style.width=width>W?width+'px':'100%';box.append(ruler);
   const every=[1,2,3,7,14,28,91,364].find(n=>n*scale>=46)||364,showToday=today()>=lo&&today()<=hi+2;
