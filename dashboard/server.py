@@ -27,6 +27,14 @@ PUBLIC_FILES = {'manifest.webmanifest': 'application/manifest+json; charset=utf-
                 'sw.js': 'text/javascript; charset=utf-8',
                 'cloud.js': 'text/javascript; charset=utf-8',
                 'icon.svg': 'image/svg+xml'}
+# 접속 키가 있어야 여는 앱 화면 파일.
+APP_FILES = {'app.js': 'text/javascript; charset=utf-8', 'features.js': 'text/javascript; charset=utf-8',
+             'timeline.js': 'text/javascript; charset=utf-8', 'look.js': 'text/javascript; charset=utf-8',
+             'style.css': 'text/css; charset=utf-8'}
+
+EXTRAS = {'goals': {'parts': list, 'rules': list},
+          'tasks': {'also': list, 'size': str, 'block': dict, 'ask': dict, 'doneAt': str},
+          'decisions': {'options': list, 'task': str, 'by': str, 'to': str, 'chosen': str, 'doneAt': str}}
 
 
 def initial_state():
@@ -57,6 +65,15 @@ def validate(state):
     for k in ('title', 'purpose', 'success'):
         text(p, k, k == 'title')
     dates(p)
+    teams = p.get('teams', [])
+    if not isinstance(teams, list) or len(teams) > 50:
+        raise ValueError('팀은 50개까지 만들 수 있습니다.')
+    for team in teams:
+        if not isinstance(team, dict) or not isinstance(team.get('members'), list) or len(team['members']) > 200:
+            raise ValueError('팀의 형식이 올바르지 않습니다.')
+        text(team, 'name', True, 50)
+        for name in team['members']:
+            text({'name': name}, 'name', True, 100)
     ids = set()
     for group in ('goals', 'tasks', 'decisions'):
         if not isinstance(state.get(group), list) or len(state[group]) > 500:
@@ -75,6 +92,17 @@ def validate(state):
                 text(item, 'owner', limit=100)
                 if item.get('status') not in STATUSES:
                     raise ValueError('작업 상태가 올바르지 않습니다.')
+                steps = item.get('steps', [])
+                if not isinstance(steps, list) or len(steps) > 50:
+                    raise ValueError('세부 계획은 작업마다 50개까지 저장할 수 있습니다.')
+                for step in steps:
+                    if not isinstance(step, dict):
+                        raise ValueError('세부 계획의 형식이 올바르지 않습니다.')
+                    text(step, 'id', True, 100)
+                    text(step, 'title', True, 200)
+                    dates(step)
+                    if not isinstance(step.get('done'), bool):
+                        raise ValueError('세부 계획의 완료 상태가 올바르지 않습니다.')
             else:
                 date.fromisoformat(item['due'])
                 if not isinstance(item.get('done'), bool):
@@ -84,27 +112,47 @@ def validate(state):
     horizon.extend(date.fromisoformat(t[k]) for t in tasks.values() for k in ('start','end'))
     if (max(horizon)-min(horizon)).days > 3650:
         raise ValueError('프로젝트와 작업의 전체 시간 범위는 10년 이내여야 합니다.')
+    def preds(t):
+        # 첫 번째 앞 작업은 predecessor, 나머지는 also에 있다.
+        also = t.get('also', [])
+        if not isinstance(also, list) or len(also) > 50 or not all(isinstance(x, str) for x in also):
+            raise ValueError('앞 작업 목록이 올바르지 않습니다.')
+        return [x for x in [t.get('predecessor', ''), *also] if x]
     for t in tasks.values():
-        seen = {t['id']}
-        pred = t.get('predecessor', '')
-        while pred:
-            if pred not in tasks or pred in seen:
+        seen, queue = set(), preds(t)
+        while queue:
+            pred = queue.pop()
+            if pred not in tasks or pred == t['id']:
                 raise ValueError('선행 작업이 없거나 순환 관계입니다.')
-            seen.add(pred)
-            pred = tasks[pred].get('predecessor', '')
-        pred = t.get('predecessor', '')
-        if pred and t['start'] < tasks[pred]['end']:
+            if pred not in seen:
+                seen.add(pred)
+                queue.extend(preds(tasks[pred]))
+        if any(t['start'] < tasks[pred]['end'] for pred in preds(t)):
             raise ValueError('후속 작업 시작일은 선행 작업 종료일 이후여야 합니다.')
         goal = t.get('goal', '')
         if goal and goal not in {g['id'] for g in state['goals']}:
             raise ValueError('연결된 목표가 없습니다.')
     # 반환할 필드만 유지해서 가져온 파일의 불필요한 데이터는 저장하지 않는다.
     result = {'version': 1, 'project': {k: p[k] for k in ('title','purpose','success','start','end')}}
+    if teams:
+        result['project']['teams'] = [{'name': t['name'], 'members': list(t['members'])} for t in teams]
     fields = {'goals': ('id','title','due','note','done'),
               'decisions': ('id','title','due','note','done'),
               'tasks': ('id','title','start','end','owner','status','note','predecessor','goal')}
     for group, keys in fields.items():
         result[group] = [{k: item.get(k, '') for k in keys} for item in state[group]]
+    # 세부 계획은 담당자가 세운 작업에만 있다.
+    for item, clean in zip(state['tasks'], result['tasks']):
+        if item.get('steps'):
+            clean['steps'] = [{k: step[k] for k in ('id','title','start','end','done')} for step in item['steps']]
+    # 보고, 결정 선택지, 목표의 구성 요소처럼 쓸 때만 생기는 칸. 자세한 모양은 화면(features.js)이 확인하고 여기서는 종류만 본다.
+    for group, kinds in EXTRAS.items():
+        for item, clean in zip(state[group], result[group]):
+            for key, kind in kinds.items():
+                if key in item:
+                    if not isinstance(item[key], kind):
+                        raise ValueError(f'{key}: 형식이 올바르지 않습니다.')
+                    clean[key] = copy.deepcopy(item[key])
     return result
 
 
@@ -242,8 +290,8 @@ def start_server(port=8765, data_path=None, token=None, auto_sync=True):
                 return
             if url.path in ('/', '/dashboard', '/dashboard/'):
                 self.reply(200, (ROOT/'index.html').read_bytes(), 'text/html; charset=utf-8')
-            elif url.path in ('/app.js', '/dashboard/app.js'):
-                self.reply(200, (ROOT/'app.js').read_bytes(), 'text/javascript; charset=utf-8')
+            elif name in APP_FILES and url.path in (f'/{name}', f'/dashboard/{name}'):
+                self.reply(200, (ROOT/name).read_bytes(), APP_FILES[name])
             elif (m := API.search(url.path)):
                 try:
                     if not m.group(1):

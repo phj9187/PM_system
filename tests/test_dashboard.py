@@ -1,3 +1,4 @@
+import re
 import copy
 import http.cookiejar
 import json
@@ -30,11 +31,30 @@ class DashboardTests(unittest.TestCase):
            'status':'완료','note':'','predecessor':'','goal':''}
         b=dict(a,id='b',title='후속',start='2026-11-04',end='2026-11-06',predecessor='a')
         s['tasks']=[a,b]; validate(s)
+        self.assertNotIn('teams', validate(s)['project'])
+        s['project']['teams']=[{'name':'촬영팀','members':['민수'],'extra':1}]
+        self.assertEqual(validate(s)['project']['teams'], [{'name':'촬영팀','members':['민수']}])
+        s['project']['teams'][0]['members']=[3]
+        with self.assertRaises(ValueError):validate(s)
+        del s['project']['teams']
+        self.assertNotIn('steps', validate(s)['tasks'][0])
+        a['steps']=[{'id':'s1','title':'초안','start':a['start'],'end':a['end'],'done':True,'extra':1}]
+        self.assertEqual(validate(s)['tasks'][0]['steps'], [{k:v for k,v in a['steps'][0].items() if k!='extra'}])
+        a['steps'][0]['done']='yes'
+        with self.assertRaises(ValueError): validate(s)
+        del a['steps']
         a['predecessor']='b'
         with self.assertRaises(ValueError): validate(s)
         a['predecessor']=''; b['start']='2026-11-02'
         with self.assertRaises(ValueError): validate(s)
-        b['start']='2026-11-04'; b['goal']='missing'
+        b['start']='2026-11-04'; b['also']=['nowhere']
+        with self.assertRaises(ValueError): validate(s)
+        b['also']=[]; b['block']={'reason':'장비 없음'}; b['log']='버릴 값'
+        kept=validate(s)['tasks'][1]
+        self.assertEqual(kept['block'],{'reason':'장비 없음'}); self.assertNotIn('log',kept)
+        b['block']='글자'
+        with self.assertRaises(ValueError): validate(s)
+        del b['block']; b['goal']='missing'
         with self.assertRaises(ValueError): validate(s)
     def test_http_auth_save_export_and_restart(self):
         server=start_server(0,self.path,token='test-access')
@@ -48,6 +68,12 @@ class DashboardTests(unittest.TestCase):
             script=client.open(base+'/app.js')
             self.assertIn('javascript',script.headers['Content-Type'])
             self.assertIn('function draw()',script.read().decode())
+            # 화면이 부르는 파일은 모두 열려야 하고, 접속 키 없이는 열리지 않는다.
+            page=client.open(base+'/').read().decode()
+            for name in re.findall(r'(?:src|href)="([\w-]+\.(?:js|css))"',page):
+                self.assertEqual(client.open(base+'/'+name).status,200,name)
+            with self.assertRaises(urllib.error.HTTPError):
+                urllib.request.urlopen(base+'/timeline.js')
             # 설치형 앱 파일은 접속 키 없이 열리고, 데이터 API는 여전히 막혀 있다.
             manifest=urllib.request.urlopen(base+'/manifest.webmanifest')
             self.assertIn('manifest+json',manifest.headers['Content-Type'])

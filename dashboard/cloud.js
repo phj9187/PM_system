@@ -6,6 +6,7 @@ globalThis.PMCloud=(()=>{
   const enabled=!!(config.supabaseUrl&&config.supabaseKey)&&location.protocol!=='file:';
   const RETURN_KEY='pm-system-return';
   let client=null,user=null,profile=null,onChange=()=>{};
+  const roles=new Map(),members=new Map(); // 프로젝트마다 내 역할(owner·member)과 팀원 목록. 화면을 그릴 때 바로 쓴다.
 
   // 공개하면 안 되는 키를 실수로 넣었을 때 그대로 쓰지 않는다.
   function isSecretKey(key){
@@ -36,7 +37,7 @@ globalThis.PMCloud=(()=>{
     return code==='access_denied'?'Discord 로그인을 취소했습니다.':'Discord 로그인에 실패했습니다. 잠시 후 다시 시도하세요. ('+(query.get('error_description')||hash.get('error_description')||code)+')';
   }
   async function setUser(next){
-    user=next;profile=null;
+    user=next;profile=null;roles.clear();members.clear();
     if(!user)return;
     profile=unwrap(await client.from('profiles').select('id,name').eq('id',user.id).maybeSingle());
     if(!profile)throw new Error('프로필을 찾지 못했습니다. supabase/schema.sql을 실행했는지 확인하세요.');
@@ -64,20 +65,26 @@ globalThis.PMCloud=(()=>{
     await client.auth.signOut({scope:'local'});
     if(user){user=null;profile=null;onChange()}
   }
+  // 이 기기는 그대로 두고 다른 기기와 브라우저의 로그인만 끝낸다.
+  async function logoutOthers(){
+    const {error}=await client.auth.signOut({scope:'others'});
+    if(error)throw new Error('다른 기기를 로그아웃하지 못했습니다. 잠시 후 다시 시도하세요.');
+  }
+  async function loadRoles(){for(const m of unwrap(await client.from('project_members').select('project_id,role').eq('user_id',user.id)))roles.set(m.project_id,m.role)}
   const withRevision=row=>({...row.state,revision:row.revision});
   const missing=()=>Object.assign(new Error('프로젝트를 찾을 수 없거나 팀원이 아닙니다. 목록에서 다시 선택하세요.'),{missing:true});
   async function request(path,options={},initialState){
     const body=options.body?JSON.parse(options.body):null,read=(options.method||'GET')==='GET';
     if(path==='projects'){
-      if(read)return unwrap(await client.from('projects').select('id,state,revision').order('created_at')).map(p=>({id:p.id,state:withRevision(p)}));
+      if(read){const [rows]=await Promise.all([client.from('projects').select('id,state,revision').order('created_at'),loadRoles()]);return unwrap(rows).map(p=>({id:p.id,state:withRevision(p)}))}
       const state=initialState();if(body&&body.title)state.project.title=body.title;
-      return unwrap(await client.rpc('create_project',{p_state:state}));
+      const made=unwrap(await client.rpc('create_project',{p_state:state}));roles.set(made.id,'owner');return made;
     }
     const m=/^projects\/([^/]+)\/(state|inbox)$/.exec(path),id=m&&decodeURIComponent(m[1]);
     if(!id||!/^[0-9a-f-]{36}$/.test(id))throw missing();
     if(m[2]==='inbox')return read?inbox(id):inboxAction(id,body);
     if(!read)return unwrap(await client.rpc('save_project',{p_id:id,p_state:body.state,p_revision:body.revision}));
-    const row=unwrap(await client.from('projects').select('state,revision').eq('id',id).maybeSingle());
+    const [found]=await Promise.all([client.from('projects').select('state,revision').eq('id',id).maybeSingle(),roles.has(id)?null:loadRoles()]),row=unwrap(found);
     if(!row)throw missing();
     return withRevision(row);
   }
@@ -117,11 +124,12 @@ globalThis.PMCloud=(()=>{
     return row.revision;
   }
   async function team(id){
-    const [members,invite]=await Promise.all([
+    const [rows,invite]=await Promise.all([
       client.from('project_members').select('user_id,role,profiles(name)').eq('project_id',id).order('joined_at'),
       client.from('project_invites').select('code,expires_at').eq('project_id',id).maybeSingle()]);
-    const live=unwrap(invite);
-    return {members:unwrap(members).map(m=>({id:m.user_id,role:m.role,name:m.profiles?m.profiles.name:'이름 없음',me:m.user_id===user.id})),
+    const live=unwrap(invite),list=unwrap(rows).map(m=>({id:m.user_id,role:m.role,name:m.profiles?m.profiles.name:'이름 없음',me:m.user_id===user.id}));
+    members.set(id,list);
+    return {members:list,
       invite:live&&Date.parse(live.expires_at)>Date.now()?live:null};
   }
   async function rename(name){
@@ -130,10 +138,10 @@ globalThis.PMCloud=(()=>{
     unwrap(await client.from('profiles').update({name}).eq('id',user.id));
     profile={...profile,name};
   }
-  return {enabled,start,login,logout,request,revision,team,rename,
+  return {enabled,role:id=>roles.get(id)||null,people:id=>members.get(id)||[],start,login,logout,logoutOthers,request,revision,team,rename,
     createInvite:async id=>unwrap(await client.rpc('create_invite',{p_id:id})),
     revokeInvite:async id=>unwrap(await client.rpc('revoke_invite',{p_id:id})),
     join:async code=>unwrap(await client.rpc('join_project',{p_code:code})),
     removeMember:async(id,member)=>unwrap(await client.rpc('remove_member',{p_id:id,p_user:member})),
-    get signedIn(){return !!user},get userId(){return user?user.id:''},get name(){return profile?profile.name:''}};
+    get signedIn(){return !!user},get userId(){return user?user.id:''},get name(){return profile?profile.name:''},get email(){return user?user.email||'':''}};
 })();
