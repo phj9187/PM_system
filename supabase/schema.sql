@@ -37,6 +37,18 @@ create table if not exists public.project_members (
 );
 create index if not exists project_members_user on public.project_members (user_id);
 
+-- 이름과 계정의 연결. 작업의 담당자는 이름으로 적고, 그 이름이 누구의 계정인지는 여기서 찾는다.
+-- main은 그 팀원이 이 프로젝트에서 보이는 이름이고, 나머지는 대화에서 불리는 이름처럼 팀장이 이어 둔 이름이다.
+create table if not exists public.project_names (
+  project_id uuid not null,
+  name text not null check (name = btrim(name) and char_length(name) between 1 and 100 and position(',' in name) = 0),
+  user_id uuid not null,
+  main boolean not null default false,
+  primary key (project_id, name),
+  foreign key (project_id, user_id) references public.project_members (project_id, user_id) on delete cascade
+);
+create unique index if not exists project_names_main on public.project_names (project_id, user_id) where main;
+
 -- 프로젝트마다 유효한 초대 링크는 하나. 새로 만들면 이전 링크는 못 쓴다.
 create table if not exists public.project_invites (
   project_id uuid primary key references public.projects (id) on delete cascade,
@@ -215,6 +227,53 @@ insert into public.profiles (id, name)
   select u.id, private.discord_name(u.raw_user_meta_data) from auth.users u
   on conflict (id) do nothing;
 
+-- 팀원이 들어오거나 이름을 바꾸면 그 이름을 계정과 잇는다. 이미 다른 팀원의 이름이면 뒤에 번호를 붙인다.
+-- 전에 쓰던 이름도 이어진 채로 남으므로 이미 배정된 작업은 그대로 그 사람의 것이다.
+create or replace function private.set_main_name(pid uuid, uid uuid, wanted text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  base text := left(btrim(regexp_replace(replace(wanted, ',', ' '), '\s+', ' ', 'g')), 90);
+  pick text;
+  n integer := 1;
+begin
+  if base = '' then base := '이름 없음'; end if;
+  base := btrim(base);
+  pick := base;
+  perform 1 from public.projects p where p.id = pid for update; -- 같은 이름이 동시에 들어오지 않게 한다.
+  while exists (select 1 from public.project_names x where x.project_id = pid and x.name = pick and x.user_id <> uid) loop
+    n := n + 1;
+    pick := base || ' (' || n || ')';
+  end loop;
+  update public.project_names x set main = false where x.project_id = pid and x.user_id = uid and x.main and x.name <> pick;
+  insert into public.project_names (project_id, name, user_id, main) values (pid, pick, uid, true)
+    on conflict (project_id, name) do update set main = true;
+end;
+$$;
+
+create or replace function private.handle_member_name() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_table_name = 'project_members' then
+    perform private.set_main_name(new.project_id, new.user_id, (select p.name from public.profiles p where p.id = new.user_id));
+  else
+    perform private.set_main_name(m.project_id, new.id, new.name)
+      from (select x.project_id from public.project_members x where x.user_id = new.id order by x.project_id) m;
+  end if;
+  return new;
+end;
+$$;
+
+create or replace trigger pm_member_name after insert on public.project_members
+  for each row execute function private.handle_member_name();
+create or replace trigger pm_profile_name after update of name on public.profiles
+  for each row when (old.name is distinct from new.name) execute function private.handle_member_name();
+
+-- 이 기능보다 먼저 들어온 팀원의 이름을 채운다.
+select private.set_main_name(m.project_id, m.user_id, p.name)
+  from public.project_members m join public.profiles p on p.id = m.user_id
+ where not exists (select 1 from public.project_names x where x.project_id = m.project_id and x.user_id = m.user_id and x.main)
+ order by m.joined_at;
+
 -- 앱이 부르는 함수 ----------------------------------------------------------
 create or replace function public.create_project(p_state jsonb) returns jsonb
 language plpgsql security definer set search_path = '' as $$
@@ -310,6 +369,32 @@ begin
   if p_user is distinct from (select auth.uid()) then
     delete from public.project_invites i where i.project_id = p_id;
   end if;
+end;
+$$;
+
+-- 작업에 적힌 이름을 팀원 계정과 잇는다. p_user가 null이면 연결을 푼다. 팀원이 지금 쓰는 이름은 바꿀 수 없다.
+create or replace function public.link_name(p_id uuid, p_name text, p_user uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  wanted text := btrim(coalesce(p_name, ''));
+begin
+  if not private.is_owner(p_id) then raise exception '팀장만 이름을 계정과 연결할 수 있습니다.'; end if;
+  if char_length(wanted) not between 1 and 100 or position(',' in wanted) > 0 then
+    raise exception '이름은 쉼표 없이 1~100자여야 합니다.';
+  end if;
+  perform 1 from public.projects p where p.id = p_id for update;
+  if exists (select 1 from public.project_names x where x.project_id = p_id and x.name = wanted and x.main) then
+    raise exception '팀원이 지금 쓰고 있는 이름이라 바꿀 수 없습니다.';
+  end if;
+  delete from public.project_names x where x.project_id = p_id and x.name = wanted;
+  if p_user is null then return; end if;
+  if not exists (select 1 from public.project_members m where m.project_id = p_id and m.user_id = p_user) then
+    raise exception '이 프로젝트의 팀원이 아닙니다.';
+  end if;
+  if (select count(*) from public.project_names x where x.project_id = p_id) >= 500 then
+    raise exception '이름은 프로젝트마다 500개까지 연결할 수 있습니다.';
+  end if;
+  insert into public.project_names (project_id, name, user_id) values (p_id, wanted, p_user);
 end;
 $$;
 
@@ -452,6 +537,7 @@ $$;
 alter table public.profiles enable row level security;
 alter table public.projects enable row level security;
 alter table public.project_members enable row level security;
+alter table public.project_names enable row level security;
 alter table public.project_invites enable row level security;
 alter table public.project_history enable row level security;
 alter table public.project_discord enable row level security;
@@ -468,6 +554,8 @@ drop policy if exists "팀원만 프로젝트 보기" on public.projects;
 create policy "팀원만 프로젝트 보기" on public.projects for select to authenticated using (private.is_member(id));
 drop policy if exists "팀원만 팀원 목록 보기" on public.project_members;
 create policy "팀원만 팀원 목록 보기" on public.project_members for select to authenticated using (private.is_member(project_id));
+drop policy if exists "팀원만 이름 연결 보기" on public.project_names;
+create policy "팀원만 이름 연결 보기" on public.project_names for select to authenticated using (private.is_member(project_id));
 drop policy if exists "팀장만 초대 보기" on public.project_invites;
 create policy "팀장만 초대 보기" on public.project_invites for select to authenticated using (private.is_owner(project_id));
 drop policy if exists "팀원만 저장본 보기" on public.project_history;
@@ -478,10 +566,10 @@ drop policy if exists "팀원만 제안 보기" on public.proposals;
 create policy "팀원만 제안 보기" on public.proposals for select to authenticated using (private.is_member(project_id));
 
 -- 기본으로 넓게 열릴 수 있는 권한을 모두 거두고 필요한 것만 준다.
-revoke all on public.profiles, public.projects, public.project_members, public.project_invites, public.project_history,
+revoke all on public.profiles, public.projects, public.project_members, public.project_names, public.project_invites, public.project_history,
   public.project_discord, public.proposals
   from public, anon, authenticated;
-grant select on public.profiles, public.projects, public.project_members, public.project_invites, public.project_history,
+grant select on public.profiles, public.projects, public.project_members, public.project_names, public.project_invites, public.project_history,
   public.project_discord, public.proposals
   to authenticated;
 revoke all on private.settings from public, anon, authenticated;
@@ -495,6 +583,8 @@ revoke all on function public.create_project(jsonb), public.save_project(uuid, j
 grant execute on function public.create_project(jsonb), public.save_project(uuid, jsonb, integer), public.create_invite(uuid),
   public.revoke_invite(uuid), public.join_project(text), public.remove_member(uuid, uuid) to authenticated;
 
+revoke all on function public.link_name(uuid, text, uuid) from public, anon;
+grant execute on function public.link_name(uuid, text, uuid) to authenticated;
 revoke all on function public.my_discord_access(uuid), public.unlink_discord(uuid), public.accept_proposal(uuid, jsonb),
   public.close_proposal(uuid) from public, anon;
 grant execute on function public.my_discord_access(uuid), public.unlink_discord(uuid), public.accept_proposal(uuid, jsonb),

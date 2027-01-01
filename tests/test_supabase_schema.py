@@ -237,6 +237,50 @@ class SchemaTests(unittest.TestCase):
         as_user(OWNER, f"select public.unlink_discord('{self.pid}')")
         self.assertEqual(psql(f"select count(*) from public.project_discord where project_id = '{self.pid}'"), '0')
 
+    def names(self):
+        rows = psql(f"select name, user_id, main from public.project_names where project_id = '{self.pid}' order by name collate \"C\"")
+        return [tuple(r.split('|')) for r in rows.splitlines()]
+
+    def test_names_follow_members(self):
+        self.assertEqual(self.names(), [('민지', OWNER, 't')])
+        self.join()
+        self.assertIn(('junho', MEMBER, 't'), self.names())
+        try:
+            # 이름을 바꿔도 전에 쓰던 이름은 같은 사람으로 남고, 다른 팀원의 이름과 겹치면 번호가 붙는다.
+            as_user(MEMBER, f"update public.profiles set name = '민지' where id = '{MEMBER}'")
+            self.assertEqual(self.names(), [('junho', MEMBER, 'f'), ('민지', OWNER, 't'), ('민지 (2)', MEMBER, 't')])
+            as_user(MEMBER, f"update public.profiles set name = ' 준호,  개발 ' where id = '{MEMBER}'")
+            self.assertIn(('준호 개발', MEMBER, 't'), self.names())
+        finally:
+            psql(f"update public.profiles set name = 'junho' where id = '{MEMBER}'")
+        as_user(OWNER, f"select public.remove_member('{self.pid}', '{MEMBER}')")
+        self.assertEqual(self.names(), [('민지', OWNER, 't')])
+
+    def test_only_owner_links_names(self):
+        link = lambda name, uid: f"select public.link_name('{self.pid}', '{name}', " + (f"'{uid}')" if uid else 'null)')
+        self.denied(OWNER, link('준호', MEMBER), '팀원이 아닙니다')
+        self.join()
+        as_user(OWNER, link(' 준호 ', MEMBER))
+        self.assertIn(('준호', MEMBER, 'f'), self.names())
+        as_user(OWNER, link('준호', OWNER))
+        self.assertIn(('준호', OWNER, 'f'), self.names())
+        as_user(OWNER, link('준호', None))
+        self.assertEqual(len(self.names()), 2)
+        self.denied(MEMBER, link('민지', MEMBER), '팀장만')
+        self.denied(OUTSIDER, link('민지', OUTSIDER), '팀장만')
+        self.denied(None, link('민지', OWNER), role='anon')
+        self.denied(OWNER, link('junho', OWNER), '지금 쓰고 있는 이름')
+        self.denied(OWNER, link('가,나', OWNER), '쉼표')
+        self.assertEqual(as_user(OUTSIDER, 'select count(*) from public.project_names'), '0')
+        self.assertEqual(as_user(MEMBER, f"select count(*) from public.project_names where project_id = '{self.pid}'"), '2')
+        self.denied(OWNER, f"insert into public.project_names values ('{self.pid}', '몰래', '{OWNER}', false)")
+
+    def test_names_are_filled_for_earlier_members(self):
+        self.join()
+        psql(f"delete from public.project_names where project_id = '{self.pid}'")
+        psql((ROOT/'supabase/schema.sql').read_text(encoding='utf-8'))
+        self.assertEqual(self.names(), [('junho', MEMBER, 't'), ('민지', OWNER, 't')])
+
 
 class ConfigTests(unittest.TestCase):
     def test_public_config_has_no_secret(self):

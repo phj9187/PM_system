@@ -5,6 +5,7 @@ globalThis.PMCloud=(()=>{
   const config=globalThis.PM_CONFIG||{};
   const enabled=!!(config.supabaseUrl&&config.supabaseKey)&&location.protocol!=='file:';
   const RETURN_KEY='pm-system-return';
+  const names=new Map(); // 프로젝트마다 이름과 계정의 연결: [{name,user_id,main}]
   let client=null,user=null,profile=null,onChange=()=>{};
   const roles=new Map(),members=new Map(); // 프로젝트마다 내 역할(owner·member)과 팀원 목록. 화면을 그릴 때 바로 쓴다.
 
@@ -71,20 +72,41 @@ globalThis.PMCloud=(()=>{
     if(error)throw new Error('다른 기기를 로그아웃하지 못했습니다. 잠시 후 다시 시도하세요.');
   }
   async function loadRoles(){for(const m of unwrap(await client.from('project_members').select('project_id,role').eq('user_id',user.id)))roles.set(m.project_id,m.role)}
-  const withRevision=row=>({...row.state,revision:row.revision});
+  // 작업에는 담당자를 이름으로 적는다. 같은 사람을 부르는 여러 이름은 읽을 때 그 사람이 지금 쓰는 이름 하나로 맞춘다.
+  async function loadNames(id){
+    let q=client.from('project_names').select('project_id,name,user_id,main');if(id)q=q.eq('project_id',id);
+    const rows=unwrap(await q);if(id)names.set(id,[]);else names.clear();
+    for(const r of rows){if(!names.has(r.project_id))names.set(r.project_id,[]);names.get(r.project_id).push(r)}
+  }
+  const linked=(id,name)=>(names.get(id)||[]).find(n=>n.name===(name||'').trim());
+  const nameOf=(id,uid)=>(names.get(id)||[]).find(n=>n.user_id===uid&&n.main)?.name;
+  const nameFor=(id,name)=>{const n=linked(id,name);return n&&nameOf(id,n.user_id)||name};
+  function sameNames(id,state){
+    const one=(o,k)=>{if(typeof o?.[k]==='string')o[k]=nameFor(id,o[k])};
+    for(const t of state.tasks||[]){
+      const was=typeof t.owner==='string'?t.owner.split(',').map(s=>s.trim()).filter(Boolean):[],now=was.map(n=>nameFor(id,n));
+      if(now.some((n,i)=>n!==was[i]))t.owner=[...new Set(now)].join(', ');
+      one(t.ask,'by');
+    }
+    for(const d of state.decisions||[]){one(d,'by');one(d,'to')}
+    const seen=new Set();
+    for(const t of Array.isArray(state.project?.teams)?state.project.teams:[])if(Array.isArray(t?.members))t.members=t.members.map(n=>nameFor(id,n)).filter(n=>!seen.has(n)&&seen.add(n));
+    return state;
+  }
+  const withRevision=row=>sameNames(row.id,{...row.state,revision:row.revision});
   const missing=()=>Object.assign(new Error('프로젝트를 찾을 수 없거나 팀원이 아닙니다. 목록에서 다시 선택하세요.'),{missing:true});
   async function request(path,options={},initialState){
     const body=options.body?JSON.parse(options.body):null,read=(options.method||'GET')==='GET';
     if(path==='projects'){
-      if(read){const [rows]=await Promise.all([client.from('projects').select('id,state,revision').order('created_at'),loadRoles()]);return unwrap(rows).map(p=>({id:p.id,state:withRevision(p)}))}
+      if(read){const [rows]=await Promise.all([client.from('projects').select('id,state,revision').order('created_at'),loadRoles(),loadNames()]);return unwrap(rows).map(p=>({id:p.id,state:withRevision(p)}))}
       const state=initialState();if(body&&body.title)state.project.title=body.title;
-      const made=unwrap(await client.rpc('create_project',{p_state:state}));roles.set(made.id,'owner');return made;
+      const made=unwrap(await client.rpc('create_project',{p_state:state}));roles.set(made.id,'owner');await loadNames(made.id);return made;
     }
     const m=/^projects\/([^/]+)\/(state|inbox)$/.exec(path),id=m&&decodeURIComponent(m[1]);
     if(!id||!/^[0-9a-f-]{36}$/.test(id))throw missing();
     if(m[2]==='inbox')return read?inbox(id):inboxAction(id,body);
-    if(!read)return unwrap(await client.rpc('save_project',{p_id:id,p_state:body.state,p_revision:body.revision}));
-    const [found]=await Promise.all([client.from('projects').select('state,revision').eq('id',id).maybeSingle(),roles.has(id)?null:loadRoles()]),row=unwrap(found);
+    if(!read)return sameNames(id,unwrap(await client.rpc('save_project',{p_id:id,p_state:body.state,p_revision:body.revision})));
+    const [found]=await Promise.all([client.from('projects').select('id,state,revision').eq('id',id).maybeSingle(),roles.has(id)?null:loadRoles(),loadNames(id)]),row=unwrap(found);
     if(!row)throw missing();
     return withRevision(row);
   }
@@ -111,7 +133,7 @@ globalThis.PMCloud=(()=>{
   }
   async function inboxAction(id,body){
     let state=null;
-    if(body.action==='accept')state=unwrap(await client.rpc('accept_proposal',{p_proposal:body.id,p_item:body.item}));
+    if(body.action==='accept')state=sameNames(id,unwrap(await client.rpc('accept_proposal',{p_proposal:body.id,p_item:body.item})));
     else if(body.action==='reject'||body.action==='resolve_conflict')unwrap(await client.rpc('close_proposal',{p_proposal:body.id}));
     else if(body.action==='link'&&!body.channel_id)unwrap(await client.rpc('unlink_discord',{p_id:id}));
     else if(body.action==='link'||body.action==='sync')await discordSync({action:body.action,project_id:id,channel_id:body.channel_id});
@@ -126,8 +148,9 @@ globalThis.PMCloud=(()=>{
   async function team(id){
     const [rows,invite]=await Promise.all([
       client.from('project_members').select('user_id,role,profiles(name)').eq('project_id',id).order('joined_at'),
-      client.from('project_invites').select('code,expires_at').eq('project_id',id).maybeSingle()]);
-    const live=unwrap(invite),list=unwrap(rows).map(m=>({id:m.user_id,role:m.role,name:m.profiles?m.profiles.name:'이름 없음',me:m.user_id===user.id}));
+      client.from('project_invites').select('code,expires_at').eq('project_id',id).maybeSingle(),loadNames(id)]);
+    const live=unwrap(invite),list=unwrap(rows).map(m=>({id:m.user_id,role:m.role,name:nameOf(id,m.user_id)||(m.profiles?m.profiles.name:'이름 없음'),me:m.user_id===user.id,
+      also:(names.get(id)||[]).filter(n=>n.user_id===m.user_id&&!n.main).map(n=>n.name)}));
     members.set(id,list);
     return {members:list,
       invite:live&&Date.parse(live.expires_at)>Date.now()?live:null};
@@ -142,6 +165,8 @@ globalThis.PMCloud=(()=>{
     createInvite:async id=>unwrap(await client.rpc('create_invite',{p_id:id})),
     revokeInvite:async id=>unwrap(await client.rpc('revoke_invite',{p_id:id})),
     join:async code=>unwrap(await client.rpc('join_project',{p_code:code})),
+    linkName:async(id,name,member)=>{unwrap(await client.rpc('link_name',{p_id:id,p_name:name,p_user:member||null}));await loadNames(id)},
+    nameFor,isLinked:(id,name)=>!!linked(id,name),nameIn:id=>user&&nameOf(id,user.id)||(profile?profile.name:''),
     removeMember:async(id,member)=>unwrap(await client.rpc('remove_member',{p_id:id,p_user:member})),
     get signedIn(){return !!user},get userId(){return user?user.id:''},get name(){return profile?profile.name:''},get email(){return user?user.email||'':''}};
 })();

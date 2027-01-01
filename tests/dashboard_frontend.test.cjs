@@ -290,3 +290,19 @@ test('목표의 구성 요소가 정한 조건에 맞지 않으면 찾아낸다'
   await app.run(`(async()=>{const next=structuredClone(state);next.goals[0].parts[0].specs[0].value=60;await save(next)})()`);
   assert.equal(app.run('mismatches().length'),0);
 });
+
+test('Supabase 방식은 연결된 이름을 그 팀원이 지금 쓰는 이름으로 맞춰 읽는다',async()=>{
+  const pid='11111111-1111-4111-8111-111111111111',raw={version:1,project:{teams:[{name:'가',members:['준호쌤']},{name:'나',members:['준호','민지']}]},goals:[],
+    tasks:[{id:'t1',owner:'준호쌤, 민지,준호',ask:{by:'준호쌤',text:''}},{id:'t2',owner:'외부,업체'}],decisions:[{id:'d1',by:'민지',to:'준호쌤'}]};
+  const rows={profiles:{id:'u2',name:'준호'},projects:{id:pid,state:raw,revision:3},project_members:[{project_id:pid,role:'member'}],
+    project_names:[{project_id:pid,name:'준호',user_id:'u2',main:true},{project_id:pid,name:'준호쌤',user_id:'u2',main:false},{project_id:pid,name:'민지',user_id:'u1',main:true}]};
+  const from=table=>{const q={then:(ok,no)=>Promise.resolve({data:structuredClone(rows[table])}).then(ok,no)};for(const k of ['select','eq','order','limit','maybeSingle'])q[k]=()=>q;return q};
+  const context=vm.createContext({PM_CONFIG:{supabaseUrl:'https://x.supabase.co',supabaseKey:'sb_publishable_x'},location:{protocol:'https:',search:'',hash:'',pathname:'/',origin:'https://x'},
+    sessionStorage:{getItem:()=>null,removeItem(){}},URLSearchParams,structuredClone,console,document:{createElement:()=>({}),head:{append:s=>s.onload()}},
+    supabase:{createClient:()=>({from,auth:{getSession:async()=>({data:{session:{user:{id:'u2'}}}}),onAuthStateChange(){}}})}});
+  vm.runInContext(fs.readFileSync('dashboard/cloud.js','utf8'),context);const cloud=context.PMCloud;await cloud.start(()=>{});
+  const s=JSON.parse(JSON.stringify(await cloud.request(`projects/${pid}/state`)));
+  assert.equal(s.tasks[0].owner,'준호, 민지');assert.equal(s.tasks[0].ask.by,'준호');assert.equal(s.tasks[1].owner,'외부,업체');assert.equal(s.decisions[0].to,'준호');
+  assert.deepEqual(s.project.teams.map(t=>t.members),[['준호'],['민지']]);assert.equal(s.revision,3);
+  assert.equal(cloud.nameIn(pid),'준호');assert.equal(cloud.isLinked(pid,'준호쌤'),true);assert.equal(cloud.isLinked(pid,'외부'),false);
+});
