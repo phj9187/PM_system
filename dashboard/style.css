@@ -35,7 +35,7 @@ header{position:sticky;top:0;z-index:30;min-height:56px;background:var(--b-fffff
 .toolbar{display:flex;justify-content:space-between;align-items:center;gap:8px 12px;flex-wrap:wrap;padding:9px 14px;background:var(--bg);border-bottom:1px solid var(--line)}
 .sides{display:flex;gap:4px 10px;flex-wrap:wrap;font-size:12px;font-weight:600;color:var(--text);min-width:0}.side{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}.sides b{font-weight:700}.g0{color:var(--t-282a2d)}.g1{color:var(--sky)}.g2{color:var(--t-7e22ce)}.g3{color:var(--t-0f766e)}.g4{color:var(--t-9d174d)}.g5,.k5{color:var(--t-475569)}.k0{color:var(--t-0f766e)}.k1{color:var(--t-9d174d)}.k2{color:var(--t-854d0e)}.k3{color:var(--t-1e40af)}.k4{color:var(--t-4d7c0f)}
 .toolbar button{padding:5px 10px;font-size:12px}.zoom{display:flex;align-items:center;gap:4px;font-size:12px}
-.viewport{flex:1;min-height:0;overflow:auto;position:relative;cursor:grab;scrollbar-width:thin}.viewport.dragging{cursor:grabbing;user-select:none}
+.viewport{flex:1;min-height:0;overflow:auto;position:relative;cursor:grab;scrollbar-width:none}.viewport::-webkit-scrollbar{display:none}.viewport.dragging{cursor:grabbing;user-select:none}
 .world{position:relative}
 .ruler{position:sticky;left:0;z-index:12;height:100%;background:var(--b-ffffffe0);pointer-events:none}
 .tick{position:absolute;left:12px;font-size:10.5px;line-height:15px;color:var(--t-5f636e);white-space:nowrap}.tick.major{color:var(--t-334155);font-weight:600}
@@ -138,7 +138,6 @@ body{background:var(--b-f6f7f9);word-break:keep-all}
 .ico{width:1.15em;height:1.15em;vertical-align:-.2em;margin-right:4px;flex-shrink:0}.pin .ico{margin-right:3px}.pin.icon .ico{margin:0;width:14px;height:14px;vertical-align:-3px}
 .toolbar .goal-pill{border-radius:99px;padding:2px 10px;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.goal-pill[aria-pressed=true]{background:var(--b-f1f2f7);border-color:var(--l-b7b9bd)}.goal-pill[aria-pressed=false]{background:var(--b-ffffff);border-style:dashed;color:var(--muted);text-decoration:line-through}
 #focusRisk{margin-right:auto;color:var(--rose)}#focusRisk[aria-pressed=true]{background:var(--b-b91c1c);border-color:var(--l-b91c1c);color:var(--t-ffffff)}
-.nudges{position:sticky;bottom:calc(68px + env(safe-area-inset-bottom));z-index:18;display:flex;justify-content:space-between;padding:0 8px 8px;pointer-events:none}.nudges button{pointer-events:auto;padding:6px 11px;font-size:12px;box-shadow:0 2px 8px var(--s-0f172a1f)}
 .ico+span::before{content:"\2060"}
 @media(max-width:859px){.wide{display:none}.toolbar{padding:8px 10px;gap:7px 8px}.toolbar .goal-pill{max-width:120px}.toolbar #sides{order:1;width:100%;flex-wrap:nowrap;gap:8px;overflow-x:auto;scrollbar-width:none;padding:1px}#sides>*,#sides .side{flex:none;flex-wrap:nowrap}.toolbar>.row{order:2}}
 .world.overview.narrow .task{padding:3px 4px;border-left-width:3px}.world.overview.narrow .task b{font-size:11.5px}.world.overview.narrow .task .ico{width:11px;height:11px;margin-right:2px;vertical-align:-1px}
@@ -191,7 +190,7 @@ body{background:var(--b-f6f7f9);word-break:keep-all}
 .also{border:1px solid var(--line);border-radius:10px;padding:8px 10px}.also summary{cursor:pointer;font-size:13px}.also label{display:flex;flex-direction:row;align-items:center;gap:7px;margin:6px 0 0;font-weight:400}.also input{width:auto;margin:0}
 @media(max-width:859px){.toolbar .levels button{padding:3px 7px}#levelNote{order:3;width:100%}}
 .via.bad{border-color:var(--l-f87171);color:var(--t-b91c1c)}.links.narrow .meta{white-space:nowrap;font-size:10px;letter-spacing:-.4px}
-@media(max-width:859px){#fit{display:none}.toolbar>.row{width:100%;justify-content:space-between}.toolbar .zoom{order:3;width:100%}.levels{flex:1}.toolbar .levels button{flex:1}}
+@media(max-width:859px){.toolbar>.row{width:100%;justify-content:space-between}.toolbar .zoom{order:3;width:100%}.levels{flex:1}.toolbar .levels button{flex:1}}
 .facts dd>*+*{margin-left:9px}
 
 /* ── 베타에서 더한 화면 ── */
@@ -226,7 +225,6 @@ body{background:var(--b-f6f7f9);word-break:keep-all}
 
 /* ── 목록형 타임라인 */
 .viewport.dragging{cursor:grabbing}@media(max-width:859px){#viewport{touch-action:pan-x pan-y}.toolbar .levels button{padding:3px 4px;font-size:12px}}
-.nudges{position:absolute!important;left:0;right:0;bottom:0;pointer-events:none}.nudges button{pointer-events:auto}
 #dashboardView .toolbar,#missionView .toolbar{background:var(--b-ffffff)}#dashboardView .board,#missionView .board{border-radius:12px;box-shadow:none}
 .rows{position:relative;font-size:13px;color:var(--t-1f2430);background:var(--b-ffffff)}
 .r-head{position:sticky;top:0;height:44px;z-index:14;background:var(--b-ffffff);border-bottom:1px solid var(--l-e9eaec)}
@@ -279,8 +277,8 @@ body{background:var(--b-f6f7f9);word-break:keep-all}
 
 /* 내 임무: 고른 작업만 또렷하게, 다른 사람의 작업을 거치는 연결은 점선 */
 .dep.passing .wire{stroke-dasharray:5 5}.tree.focus :is(.t-task,.t-tail,.dep,.dep-stop):not(.picked){opacity:.1}.tree.focus .t-task:not(.picked){pointer-events:none}.tree.focus .t-task:not(.picked):focus-visible{opacity:.5}
-.board.focused :is(#levels,#fit,#focusRisk,#levelNote){display:none}#mineNote{padding-top:0}
-.board.focused .toolbar .row{margin-left:auto}.board.focused #nudges{display:none}
+.board.focused :is(#levels,#focusRisk,#levelNote,#tidyUp){display:none}#mineNote{padding-top:0}
+.board.focused .toolbar .row{margin-left:auto}
 #leaveFocus{display:none}.board.focused #leaveFocus{display:inline-flex}.tree.focus .near:not(.picked){opacity:.42}
 @media(min-width:860px){.peek-row{flex-wrap:nowrap}}
 .t-task{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}#taskInfo{display:none}
@@ -389,7 +387,7 @@ body{background:var(--b-f4f4f6)}#viewport,.flat .ruler,.tree .ruler{background:v
 :root[data-look=dark]{--indigo-fill:#595857}[data-look=dark] .t-task:not(:hover,.sel) .t-text>*{background:#1d1c1be6}
 [data-look=dark] .st-done>.t-bar{background:#4d3d2d;border-color:#a89482}[data-look=dark] .t-step.st-done i{background:#a89482}
 [data-look=dark] .st-doing>.t-bar{background:#747372;border-color:#9b9a99}[data-look=dark] .t-step.st-doing i{background:#747372}
-[data-look=dark] .st-todo>.t-bar{background:#1d1c1b;border-color:#8c8b8a}[data-look=dark] .t-step.st-todo i{background:#61605f}
+[data-look=dark] .st-todo>.t-bar{background:#1d1c1b;border-color:#fff}[data-look=dark] .t-step.st-todo i{background:#61605f}
 [data-look=dark] .st-late>.t-bar{background:#f26164;border-color:#ff9a97}[data-look=dark] .t-step.st-late i{background:#f26164}
 [data-look=dark] .dep .wire{stroke:#91908f}[data-look=dark] .dep .tip,[data-look=dark] .dep .dot{fill:#91908f}[data-look=dark] .dep.bad .wire{stroke:#f79b4d}[data-look=dark] .dep.bad .tip,[data-look=dark] .dep.bad .dot{fill:#f79b4d}
 [data-look=dark] .dep-stop{background-color:#c36a02}
@@ -410,3 +408,36 @@ body{background:var(--b-f4f4f6)}#viewport,.flat .ruler,.tree .ruler{background:v
 :root .pill.bad{background:#fbe3e3;color:#a3112a}:root[data-look=dark] .pill.bad{background:#4a1a21;color:#ff9c9f}:root .pill.ok{background:var(--soft);color:var(--text)}:root .effect .bad{color:var(--over-t)}
 :root progress{accent-color:var(--sig)}:root progress::-webkit-progress-value{background:var(--sig)}:root progress::-moz-progress-bar{background:var(--sig)}:root :is(.goals,.outlook) .bar i{background:var(--sig)}
 :root .badge.st-doing{background:var(--b-ffffff);border-color:var(--do-l)}.badge.st-doing .ico{color:var(--sig)}
+/* 팀: 만들기, 팀원 넣기, 작업에 맡기기. 팀은 색이 아니라 이름으로 구분한다. */
+.picks{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.pick{display:inline-flex;align-items:center;gap:5px;width:auto;margin:0;padding:5px 11px;border:1px solid var(--l-d7d4cb);border-radius:99px;background:var(--b-ffffff);color:var(--text);font-size:12.5px;font-weight:600;overflow-wrap:anywhere}.pick[aria-pressed=true],label.pick:has(:checked){background:var(--ink-fill);border-color:var(--ink);color:var(--t-ffffff)}select.pick{max-width:170px;color:var(--muted)}
+.team-field{border:0;padding:0;margin:0;min-width:0}.team-field legend{padding:0;margin-bottom:5px;font-size:12.5px;font-weight:600;color:var(--text)}.team-field .pick{cursor:pointer}.team-field .pick input{position:absolute;opacity:0;width:1px;height:1px;margin:0;padding:0}.team-field .pick:focus-within{outline:2px solid var(--ink);outline-offset:2px}.team-field input[name=newTeam]{width:140px;margin:0;padding:5px 11px;border-radius:99px;font-size:12.5px}
+.team-card{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:8px;display:grid;gap:8px}.team-card p{margin:0;font-size:12px}.team-head{display:flex;gap:8px;align-items:center}.team-head input{flex:1;min-width:0;margin:0;font-weight:600}.team-head button{flex:none;padding:5px 10px;font-size:12px}
+#newTeamForm{display:flex;gap:8px;margin-top:10px}#newTeamForm input{flex:1;min-width:0;margin:0}#newTeamForm button{flex:none}
+.facts .wide-fact{grid-column:1/-1}.facts .wide-fact dd{margin-top:5px}
+.t-warn{position:absolute;z-index:6;box-sizing:border-box;width:19px;height:19px;border-radius:50%;border:1.5px solid var(--over-l);background:var(--b-ffffff);color:var(--over-t);display:grid;place-items:center;pointer-events:none}.t-warn .ico{width:12px;height:12px;margin:0;stroke-width:2}.t-warn.off{opacity:.18!important}.world.focus .t-warn:not(.picked){opacity:.08!important}
+/* 세부 단계의 막대는 큰 작업의 막대와 같은 색, 테두리, 빗금을 쓴다(1-2 사용자) */
+.t-step i{box-sizing:border-box;border:1px solid transparent}.flat .t-step i,.flat .t-step em{top:4px;height:8px;border-radius:4px}.flat .t-step em{border-radius:0 4px 4px 0}.tree:not(.flat) .t-step :is(i,em){width:7px}
+:root .t-step.st-done i{background:var(--done);border-color:var(--done-l)}:root .t-step.st-doing i{background:var(--do);border-color:var(--do-l)}:root .t-step.st-late i{background:var(--over);border-color:var(--over)}
+:root .t-step.st-todo i{background:var(--b-ffffff);border-color:var(--l-8b8f99)}[data-look=dark] .t-step.st-todo i{background:#1d1c1b;border-color:#fff}
+:root .t-task.st-idea .t-step i{background:var(--b-ffffff);border:1px dashed var(--l-75767f)}[data-look=dark] .t-task.st-idea .t-step i{background:#9c9b9a1f;border-color:#9c9b9a}
+:root .t-step em{background:repeating-linear-gradient(-45deg,var(--hatch) 0 2px,transparent 2px 6px) var(--hatch-bg)}
+.t-step.st-done .ico{color:var(--muted)}.t-step.st-doing .ico{color:var(--sig)}.t-step.st-late>span{color:var(--over-t)}
+/* 앞뒤 작업이 한 줄에 붙어 선이 짧아도 밀림 표시는 늘 보인다(1-2 사용자) */
+.dep-stop.short{width:9px;height:9px;margin:-4.5px 0 0 -4.5px;background-size:4.5px 1.5px;box-shadow:0 0 0 1px var(--l-ffffff)}
+/* ── 고른 작업의 상자(1-2 02:22 사용자): 세부 작업의 이름은 막대 왼쪽 위에, 자주 쓰는 단추는 그 아래에 둔다 */
+.t-sheet{position:absolute;z-index:12;pointer-events:none;font-size:12.5px;clip-path:inset(0 -12px 0 0)}.t-sheet.measure{visibility:hidden;width:560px}
+.flat .s-row{position:absolute;left:0;width:100%;border-radius:6px}.t-sheet.ready :is(.s-row,.s-panel){pointer-events:auto}
+.flat .s-row>.s-name{position:absolute;box-sizing:border-box;height:17px;padding:0;border:0;background:none;color:inherit;font-size:12.5px;font-weight:600;line-height:17px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.s-row>button.s-name:hover{text-decoration:underline;background:none}.t-step.st-late>.s-name{color:var(--over-t)}
+.s-tick{position:absolute;z-index:1;width:14px!important;height:14px;min-width:0;min-height:0;margin:1.5px 0 0;padding:0;accent-color:var(--sig)}
+.flat .t-sheet .s-row :is(i,em){height:8px}.s-row.st-done>.s-name{color:var(--muted);font-weight:500}
+.s-tie{position:absolute;z-index:3;width:16px;height:16px;min-height:0;padding:0;border:0;background:none;cursor:crosshair;touch-action:none}.s-tie::after{content:'';position:absolute;left:3px;top:3px;box-sizing:border-box;width:10px;height:10px;border:2px solid var(--l-77777b);border-radius:50%;background:var(--b-ffffff)}.s-tie:is(:hover,:focus-visible){background:none}.s-tie:is(:hover,:focus-visible)::after,.s-row.from .s-tie::after{border-color:var(--sig);background:var(--sig)}
+.t-sheet.tying .s-row{cursor:pointer}.s-row.aim,.t-sheet.tying .s-row:not(.from):hover{background:var(--b-f1f2f7)!important}
+.s-lines{position:absolute;inset:0;width:100%;height:100%;overflow:visible;z-index:2;pointer-events:none;fill:none}.s-wire{stroke:var(--l-77777b);stroke-width:1.6}.s-link.bad .s-wire{stroke:var(--over-l)}.s-draft{stroke:var(--sig);stroke-width:2;stroke-dasharray:4 4}.s-hot{stroke:transparent;stroke-width:12;cursor:pointer;outline:none}.t-sheet.ready .s-hot{pointer-events:stroke}.t-sheet.tying .s-hot{pointer-events:none}.s-link:has(.s-hot:is(:hover,:focus-visible)) .s-wire{stroke-width:3.2}
+.s-panel{position:absolute;left:0;width:100%;box-sizing:border-box;display:grid;gap:8px;padding:10px max(14px,100% - 546px) 8px 14px;border-top:1px solid var(--line);color:var(--text)}.s-line{display:flex;align-items:center;gap:10px}.s-label{flex:none;width:40px;color:var(--muted);font-size:12px}.s-line .segments{flex:1}.s-panel .segments button{padding:5px 2px;font-size:12px}.s-panel .pick{padding:3px 10px;font-size:12px}.s-panel .notice{margin:0;padding:7px 10px;font-size:12.5px}
+.s-foot{display:flex;flex-wrap:wrap;gap:6px}.s-foot button{padding:5px 10px;font-size:12px}.s-foot .s-more{margin-left:auto}.s-ask{display:flex;align-items:center;gap:4px;padding:6px 10px;font-size:12.5px;text-align:left}
+/* ── Ctrl로 만들고 잇고 옮기기(1-2 18:35 사용자) */
+.q-layer{position:absolute;left:0;top:0;width:0;height:0;z-index:20;pointer-events:none}.q-layer>[hidden]{display:none}.q-line{position:absolute;background:var(--sig);opacity:.2}
+.q-day{position:absolute;z-index:2;padding:3px 9px;transform:translateX(-50%);border-radius:99px;background:var(--text);color:var(--b-ffffff);font-size:12px;font-weight:700;white-space:nowrap}
+.q-bar{position:absolute;box-sizing:border-box;height:14px;border:1.5px solid var(--sig);border-radius:4px;background:color-mix(in srgb,var(--sig) 32%,transparent)}.q-tie{position:absolute;height:0;border-top:2px dashed var(--sig);transform-origin:0 1px}
+.q-layer .q-name{position:absolute;z-index:3;width:240px;height:32px;min-height:0;margin:0;padding:4px 10px;border:2px solid var(--sig);border-radius:8px;background:var(--b-ffffff);color:var(--text);font-size:13px;font-weight:600;box-shadow:0 4px 14px #0003;pointer-events:auto}
+.viewport.q-on,.viewport.q-on .t-task{cursor:crosshair}.viewport.q-on .t-task:hover .t-bar,.t-task.q-from .t-bar{outline:3px solid var(--sig);outline-offset:2px}.t-task.q-moving{opacity:.35}

@@ -13,7 +13,7 @@ function browser(storage=new Map()){
     const own=x=>{x.forEach(c=>{if(c&&typeof c==='object'){c.parentNode?.remove&&c.parentNode!==n&&(c.parentNode.children=c.parentNode.children.filter(k=>k!==c));c.parentNode=n}});return x};
     const n={tagName:String(tag).toUpperCase(),on,style:{setProperty(){}},classList:{contains:c=>on.has(c)||(n.className||'').split(' ').includes(c),add:c=>on.add(c),remove:c=>on.delete(c),toggle:(c,f=!on.has(c))=>f?on.add(c):on.delete(c)},children:[],
       clientWidth:0,offsetWidth:0,offsetHeight:0,scrollLeft:0,scrollTop:0,isConnected:true,
-      get firstChild(){return n.children[0]},get nextElementSibling(){return n.parentNode?.children[n.parentNode.children.indexOf(n)+1]||null},
+      get firstChild(){return n.children[0]},get lastChild(){return n.children.at(-1)},get nextElementSibling(){return n.parentNode?.children[n.parentNode.children.indexOf(n)+1]||null},
       append(...x){n.children.push(...own(x))},prepend(...x){n.children.unshift(...own(x))},replaceChildren(...x){n.children=own(x)},
       after(...x){n.parentNode?.children.splice(n.parentNode.children.indexOf(n)+1,0,...x);x.forEach(c=>c.parentNode=n.parentNode)},
       remove(){if(n.parentNode)n.parentNode.children=n.parentNode.children.filter(c=>c!==n);n.parentNode=null},
@@ -223,6 +223,11 @@ test('세부 계획은 작업에 저장되고, 편집해도 남으며, 작업을
   app.run(`go('missions')`);app.run(`openDetail('tasks','t')`);
   assert.equal(app.run('focus.id'),'t');app.run('closeDetail()');assert.equal(app.run('focus'),null);
   await assert.rejects(app.run(`savePlan('t',all=>all.map(s=>({...s,end:'2026-11-01'})))`));
+  // 세부 작업끼리 잇기: 돌고 도는 연결은 막고, 지운 단계로 가는 연결은 함께 지운다.
+  assert.throws(()=>app.run(`checkStepLinks([{id:'a',after:['b']},{id:'b',after:['a']}])`),/돌고/);
+  assert.throws(()=>app.run(`checkStepLinks([{id:'a',after:['x']}])`),/연결/);
+  app.run(`checkStepLinks([{id:'a'},{id:'b',after:['a']},{id:'c',after:['a','b']}])`);
+  assert.equal(app.run(`JSON.stringify(dropLostLinks([{id:'b',after:['a']},{id:'c',after:['a','b']}]))`),'[{"id":"b"},{"id":"c","after":["b"]}]');
   assert.equal(app.run('state.tasks[0].steps[0].end'),'2026-12-02');
 });
 
@@ -243,9 +248,26 @@ test('팀은 이름으로 나누고, 함께하는 작업은 참여하는 팀마�
   const app=browser();await settle();await app.open();
   await app.run(`(async()=>{${T};const next=structuredClone(state);let teams=[];for(const [who,name] of [['민수','촬영팀'],['도윤','편집팀'],['지은','기획팀'],['지은','대본팀']])teams=joinTeam(teams,who,name);
     next.project.teams=teams;next.goals=[{id:'g',title:'영상',due:iso(today()+9),done:false,note:''}];next.tasks=[t('답사',0,1,'완료',[],{owner:'민수, 지은',goal:'g'}),t('편집',2,3,'예정',[],{owner:'도윤',goal:'g'})];await save(next)})()`);
-  assert.equal(app.run('JSON.stringify(state.project.teams.map(t=>t.name))'),JSON.stringify(['촬영팀','편집팀','대본팀']));
+  assert.equal(app.run('JSON.stringify(state.project.teams.map(t=>t.name))'),JSON.stringify(['촬영팀','편집팀','기획팀','대본팀']));
   assert.equal(app.run('JSON.stringify(teamShare(state.goals[0]))'),JSON.stringify([{name:'촬영팀',done:1,all:1},{name:'대본팀',done:1,all:1},{name:'편집팀',done:0,all:1}]));
   await assert.rejects(app.run(`(async()=>{const next=structuredClone(state);next.project.teams=[{name:'',members:[]}];await save(next)})()`));
+});
+
+test('팀은 팀원 없이도 만들 수 있고, 작업에 정한 팀이 담당자의 팀보다 먼저다',async()=>{
+  const app=browser();await settle();await app.open();
+  const teams=()=>JSON.parse(app.run('JSON.stringify(state.tasks.map(teamsOfTask))'));
+  await app.run(`(async()=>{${T};const next=structuredClone(state);for(const n of ['촬영팀','편집팀'])next.project.teams=addTeam(next.project.teams||[],n);next.project.teams=joinTeam(next.project.teams,'민수','촬영팀');
+    next.tasks=[t('답사',0,1,'예정',[],{owner:'민수'}),t('자막',0,1,'예정',[],{owner:'민수',teams:['편집팀']}),t('시사회',2,3,'예정',[],{owner:'',teams:['촬영팀','편집팀']})];await save(next)})()`);
+  assert.deepEqual(teams(),[['촬영팀'],['편집팀'],['촬영팀','편집팀']]);
+  assert.throws(()=>app.run(`addTeam(teamsOf(),' 촬영팀 ')`),/같은 이름/);
+  // 편집 창에서 손대지 않은 팀은 담당자를 따라가고, 고른 팀과 새 팀은 작업에 적힌다.
+  assert.equal(app.run(`pickedTeams(structuredClone(state),state.tasks[0],['촬영팀'],'')`),undefined);
+  assert.equal(app.run(`{const n=structuredClone(state),list=pickedTeams(n,state.tasks[0],['촬영팀'],'음향팀');JSON.stringify([list,n.project.teams.map(t=>t.name)])}`),JSON.stringify([['촬영팀','음향팀'],['촬영팀','편집팀','음향팀']]));
+  await app.run(`(async()=>{const next=structuredClone(state);next.project.teams=renameTeam(next,'편집팀','후반팀');await save(next)})()`);
+  assert.deepEqual(teams(),[['촬영팀'],['후반팀'],['촬영팀','후반팀']]);
+  await app.run(`(async()=>{const next=structuredClone(state);next.project.teams=dropTeam(next,'후반팀');await save(next)})()`);
+  assert.deepEqual(teams(),[['촬영팀'],['촬영팀'],['촬영팀']]);assert.equal(app.run(`'teams' in state.tasks[1]`),false);
+  await assert.rejects(app.run(`(async()=>{const next=structuredClone(state);next.tasks[0].teams=[3];await save(next)})()`));
 });
 
 test('앞 작업은 여러 개를 가질 수 있고, 순환하거나 날짜가 앞서면 저장하지 않는다',async()=>{
@@ -262,6 +284,58 @@ test('늦은 작업에 이어진 작업은 밀려 보이지만 저장된 날짜�
   const drawn=JSON.parse(app.run(`JSON.stringify(slipped(state.tasks).map(t=>({start:day(t.start)-today(),slip:t.slip||0})))`));
   assert.equal(drawn[1].start,1);assert.equal(drawn[1].slip,2);assert.equal(drawn[2].slip,0);
   assert.equal(app.run(`day(state.tasks[1].start)-today()`),-1);
+});
+
+test('타임라인의 세부 단계 제목은 길 때만 앞부분을 남기고 줄인다',()=>{
+  const app=browser(),short=name=>app.run(`shortName(${JSON.stringify(name)})`);
+  assert.equal(short('팀에 보여 주고 의견 받기'),'팀에 보여 주고 의견 받기');
+  assert.equal(short('직접 가서 보기 그리고 관계자에게 전달하기'),'직접 가서 보기 그리고 관계…');
+});
+
+test('앞 작업에 문제가 있으면 다음 작업까지 날이 남아도 연결선으로 알린다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{${T};const next=structuredClone(state);next.tasks=[t('늦음',-5,-2,'진행 중'),t('다음',3,4,'예정',['늦음']),t('그다음',5,6,'예정',['다음']),t('막힘',0,2,'차단'),t('뒤',5,6,'예정',['막힘'])];await save(next)})()`);
+  const held=(a,b)=>app.run(`heldBy([state.tasks.find(t=>t.id==='${a}')],state.tasks.find(t=>t.id==='${b}'),forecast(state))`);
+  assert.match(held('늦음','다음'),/밀릴 수 있습니다/);assert.match(held('막힘','뒤'),/밀릴 수 있습니다/);assert.equal(held('다음','그다음'),'');
+  await app.run(`change('tasks','늦음',{status:'완료'},'')`);assert.equal(held('늦음','다음'),'');
+});
+
+test('되돌리기는 내가 바꾼 항목만 되돌리고 팀원이 고친 것은 지킨다',async()=>{
+  const app=browser();await settle();await app.open();
+  const add=id=>app.run(`(async()=>{const n=structuredClone(state);n.tasks.push({id:'${id}',title:'${id}',start:'2026-12-01',end:'2026-12-02',status:'예정',note:''});await save(n)})()`);
+  await add('a');await add('b');await app.run(`patch('tasks','a',{title:'바꾼 이름'})`);
+  await app.run('undo()');assert.equal(app.run(`state.tasks[0].title`),'a');
+  await app.run('undo()');assert.equal(app.run(`state.tasks.map(t=>t.id).join()`),'a');
+  // 내가 바꾼 뒤 다른 사람이 같은 항목을 또 고쳤으면 그대로 둔다.
+  await app.run(`patch('tasks','a',{title:'내 이름'})`);app.run(`state=structuredClone(state);state.tasks[0].title='팀원 이름'`);
+  await app.run('undo()');assert.equal(app.run(`state.tasks[0].title`),'팀원 이름');
+});
+
+test('마감 전인 작업에는 늘어난 부분이 없고, 기한이 지난 작업은 오늘까지만 늘어난다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{const n=structuredClone(state),T=(id,a,b)=>({id,title:id,start:iso(today()+a),end:iso(today()+b),status:'예정',note:''});n.tasks.push(T('지남',-5,-3),T('마감 전',-3,2));await save(n)})()`);
+  const till=()=>app.run(`JSON.stringify(slipped(state.tasks).map(t=>t.till===undefined?null:t.till-today()))`);
+  assert.equal(till(),'[0,null]');
+  await app.run(`patch('tasks','지남',{start:iso(today()+1),end:iso(today()+3)})`);assert.equal(till(),'[null,null]');
+});
+
+test('늦은 작업을 완료해도 늦은 기간과 뒤 작업의 밀림이 남는다',async()=>{
+  const app=browser();await settle();await app.open();
+  const drawn=()=>JSON.parse(app.run(`JSON.stringify(slipped(state.tasks).map(t=>({start:day(t.start)-today(),end:day(t.end)-today(),till:t.till===undefined?null:t.till-today(),slip:t.slip||0,over:t.over||0})))`));
+  await app.run(`(async()=>{${T};const next=structuredClone(state);next.tasks=[t('늦음',-5,-2,'진행 중'),t('다음',-1,1,'예정',['늦음']),t('그다음',2,3,'예정',['다음']),t('제때',-5,0,'진행 중'),t('별개',1,2,'예정',['제때'])];await save(next)})()`);
+  const before=drawn();
+  await app.run(`change('tasks','늦음',{status:'완료'},'')`);await app.run(`change('tasks','제때',{status:'완료'},'')`);
+  const after=drawn();
+  assert.deepEqual(after[0],{start:-5,end:-2,till:0,slip:0,over:2});
+  assert.deepEqual(after.slice(1,3),before.slice(1,3));assert.equal(after[1].slip,2);
+  assert.deepEqual([after[3].over,after[4].slip],[0,0]);
+  // 저장된 날짜는 그대로이고, 시작하거나 끝내도 계획한 자리로 되돌아가지 않는다.
+  assert.equal(app.run(`day(state.tasks[1].start)-today()`),-1);
+  await app.run(`change('tasks','다음',{status:'진행 중'},'')`);assert.equal(drawn()[1].start,0);
+  // 실제로 끝낸 날을 계획한 날로 고치면 밀림도 사라진다.
+  await app.run(`change('tasks','늦음',{doneAt:iso(today()-2)},'')`);assert.deepEqual(drawn().slice(0,2).map(t=>[t.over,t.slip]),[[0,0],[0,0]]);
+  // 끝낸 날이 적히지 않은 예전 작업은 계획대로 그린다.
+  await app.run(`change('tasks','늦음',{doneAt:undefined},'')`);assert.equal(drawn()[0].till,null);
 });
 
 test('날짜를 늦추면 이어진 작업과 그 세부 단계도 필요한 만큼만 옮긴다',async()=>{

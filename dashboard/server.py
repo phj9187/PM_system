@@ -33,7 +33,7 @@ APP_FILES = {'app.js': 'text/javascript; charset=utf-8', 'features.js': 'text/ja
              'style.css': 'text/css; charset=utf-8'}
 
 EXTRAS = {'goals': {'parts': list, 'rules': list},
-          'tasks': {'also': list, 'size': str, 'block': dict, 'ask': dict, 'doneAt': str},
+          'tasks': {'also': list, 'teams': list, 'size': str, 'block': dict, 'ask': dict, 'doneAt': str},
           'decisions': {'options': list, 'task': str, 'by': str, 'to': str, 'chosen': str, 'doneAt': str}}
 
 
@@ -45,6 +45,23 @@ def initial_state():
                         'success': '완료 여부를 확인할 기준을 작성하세요.',
                         'start': d(-7), 'end': d(21)},
             'goals': [], 'tasks': [], 'decisions': []}
+
+
+def check_step_links(steps):
+    """세부 작업의 앞뒤(after)가 있는 단계만 가리키고 돌고 돌지 않는지 본다."""
+    after = {}
+    for step in steps:
+        links = step.get('after', [])
+        if not isinstance(links, list) or len(links) > 50 or not all(isinstance(x, str) for x in links):
+            raise ValueError('세부 작업의 연결이 올바르지 않습니다.')
+        after[step['id']] = set(links)
+    if any(not links <= after.keys() for links in after.values()):
+        raise ValueError('세부 작업의 연결이 올바르지 않습니다.')
+    while after:
+        ready = {key for key, links in after.items() if not links & after.keys()}
+        if not ready:
+            raise ValueError('세부 작업이 서로 돌고 도는 순서로 이어집니다.')
+        after = {key: links for key, links in after.items() if key not in ready}
 
 
 def validate(state):
@@ -103,6 +120,7 @@ def validate(state):
                     dates(step)
                     if not isinstance(step.get('done'), bool):
                         raise ValueError('세부 계획의 완료 상태가 올바르지 않습니다.')
+                check_step_links(steps)
             else:
                 date.fromisoformat(item['due'])
                 if not isinstance(item.get('done'), bool):
@@ -144,7 +162,7 @@ def validate(state):
     # 세부 계획은 담당자가 세운 작업에만 있다.
     for item, clean in zip(state['tasks'], result['tasks']):
         if item.get('steps'):
-            clean['steps'] = [{k: step[k] for k in ('id','title','start','end','done')} for step in item['steps']]
+            clean['steps'] = [{k: step[k] for k in ('id','title','start','end','done','after') if k in step} for step in item['steps']]
     # 보고, 결정 선택지, 목표의 구성 요소처럼 쓸 때만 생기는 칸. 자세한 모양은 화면(features.js)이 확인하고 여기서는 종류만 본다.
     for group, kinds in EXTRAS.items():
         for item, clean in zip(state[group], result[group]):
