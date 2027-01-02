@@ -552,7 +552,8 @@ function quickShow(){
   const a=make?make.start:move?.on?move.start:0,b=make?make.end:move?.on?move.start+move.days:0,box=make||move?.on,at=make?.input?make.end:move?.on?a:make?make.end:quickDay(),top=make?make.y:move?y-move.grab:0;
   put(line,!from&&(box||quick.inside),`left:${X(at)}px;top:${viewport.scrollTop}px;height:${viewport.clientHeight}px`);
   const half=box?66:24;put(day_,!line.hidden,`left:${Math.max(viewport.scrollLeft+half,Math.min(viewport.scrollLeft+viewport.clientWidth-half,X(at)))}px;top:${viewport.scrollTop+7}px`);day_.textContent=box?md(iso(a))+' ~ '+md(iso(b))+' · '+(b-a+1)+'일':md(iso(at));
-  put(bar,!!box,`left:${X(a+.08)}px;top:${top-FLAT.bar/2}px;width:${Math.max(5,X(b+.78)-X(a+.08))}px`);
+  // 그리는 동안 막대 끝은 커서에 붙고(1-2 18:41 사용자), 다 그리면 마감일의 끝에 맞는다.
+  put(bar,!!box,`left:${X(a+.08)}px;top:${top-FLAT.bar/2}px;width:${Math.max(5,(make&&!make.input?x:X(b+.78))-X(a+.08))}px`);
   const c=from&&plan.tasks.get(from);if(c){const x0=c.tail,y0=c.barY+FLAT.bar/2;put(tie_,quick.inside,`left:${x0}px;top:${y0-1}px;width:${Math.hypot(x-x0,y-y0)}px;transform:rotate(${Math.atan2(y-y0,x-x0)}rad)`)}else tie_.hidden=true;
   if(make?.input){make.input.style.left=Math.max(viewport.scrollLeft+8,Math.min(viewport.scrollLeft+viewport.clientWidth-250,X(a+.08)))+'px';make.input.style.top=make.y-FLAT.bar/2-36+'px'}
   // 화면 끝에 커서를 두면 그쪽으로 넘어간다.
