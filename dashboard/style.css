@@ -277,7 +277,7 @@ body{background:var(--b-f6f7f9);word-break:keep-all}
 
 /* 내 임무: 고른 작업만 또렷하게, 다른 사람의 작업을 거치는 연결은 점선 */
 .dep.passing .wire{stroke-dasharray:5 5}.tree.focus :is(.t-task,.t-tail,.dep,.dep-stop):not(.picked){opacity:.1}.tree.focus .t-task:not(.picked){pointer-events:none}.tree.focus .t-task:not(.picked):focus-visible{opacity:.5}
-.board.focused :is(#levels,#focusRisk,#levelNote){display:none}#mineNote{padding-top:0}
+.board.focused :is(#levels,#focusRisk,#levelNote,#tidyUp){display:none}#mineNote{padding-top:0}
 .board.focused .toolbar .row{margin-left:auto}
 #leaveFocus{display:none}.board.focused #leaveFocus{display:inline-flex}.tree.focus .near:not(.picked){opacity:.42}
 @media(min-width:860px){.peek-row{flex-wrap:nowrap}}

@@ -608,3 +608,11 @@ globalThis.addEventListener?.('keydown',e=>{
   if(e.key===(MAC?'Meta':'Control')&&!quick.on&&!typing){quick.on=true;quickShow()}
   if(ctrlOf(e)&&!e.shiftKey&&!e.altKey&&e.code==='KeyZ'&&!typing&&state&&projectId&&!document.querySelector('dialog[open]')){e.preventDefault();if(!e.repeat)undo()}},true);
 globalThis.addEventListener?.('keyup',e=>{if(e.key===(MAC?'Meta':'Control')){quick.on=false;quick.from=null;quickShow()}},true);
+// 보기 좋게 정리(1-2 18:50 사용자): 날짜와 기간은 그대로 두고, 기억해 둔 줄을 지워 선이 짧고 덜 엇갈리는 자리를 처음부터 다시 찾는다.
+function tidyUp(){
+  if(!state||!flat()||!plan?.flat||focus)return;if(held)holdLinks(null);const where=plan.where,old=laneMemo.get(where),rows=()=>[...plan.tasks.values()].map(c=>c.t.id+c.lane).join(),was=rows(),spots=new Map([...plan.tasks.values()].map(c=>[c.t.id,c.barY])),again=()=>{plan.sign='';shapesFor=''};
+  laneMemo.delete(where);again();draw();if(rows()===was)return toast('이미 가장 보기 좋은 자리에 있습니다.');
+  keepUndo(null,null,{lanes:()=>{laneMemo.set(where,old);if(plan)again()}});
+  if(!calm())for(const m of marks){const c=m.node.classList?.contains('t-task')&&plan.tasks.get(m.ids[0]),by=c?spots.get(m.ids[0])-c.barY:0;if(by)m.node.animate([{transform:`translateY(${by}px)`},{transform:'none'}],{duration:320,easing:'ease-out'})}
+  toast('날짜는 그대로 두고 작업의 자리를 정리했습니다.')}
+$('tidyUp').onclick=tidyUp;

@@ -25,6 +25,7 @@ const gapsOf=s=>new Map(s.tasks.flatMap(t=>predsOf(t).map(p=>[t.id+'|'+p,gapOf(t
 function delayTo(s,id,end){const gaps=gapsOf(s),t=s.tasks.find(t=>t.id===id);t.end=end;return pushAfter(s,[id],gaps)}
 function shiftBy(s,id,days){const gaps=gapsOf(s),t=s.tasks.find(t=>t.id===id);if(t.status==='예정')slide(t,days);else t.end=iso(day(t.end)+days);return pushAfter(s,[id],gaps)}
 // 예상: 오늘까지 끝나지 않은 일은 빨라야 오늘 끝난다고 보고, 이어진 일을 차례로 계산한다.
+// 아직 시작하지 않은 일도 마감 전이면 늦은 것으로 치지 않는다(1-2 18:50 사용자: 새 작업의 늘어난 부분이 맞지 않음).
 // 늦게 끝난 일은 실제로 끝낸 날(doneAt)까지로 센다. 완료해도 뒤로 밀린 일정은 계획한 날로 되돌아가지 않는다.
 // slide: 앞 작업이 늦어 타임라인에서 옮겨 그릴 날 수. 시작했거나 끝난 일은 앞 작업이 실제로 끝난 날만큼만 옮긴다.
 const doneDay=t=>Math.max(day(t.end),cleanDate(t.doneAt)?day(t.doneAt):0);
@@ -33,7 +34,7 @@ function forecast(s){
   const visit=t=>{if(out.has(t.id))return out.get(t.id);const plan=day(t.start),todo=t.status==='예정';
     let start=plan,fact=plan,from=null;for(const id of predsOf(t)){const over=byId.get(id).status==='완료';let e=visit(byId.get(id)).end+gaps.get(t.id+'|'+id);if(over&&!todo)e=Math.min(e,today());if(over)fact=Math.max(fact,e);if(e>start){start=e;from=id}}
     if(t.status==='완료'){const end=doneDay(t),slide=Math.min(fact-plan,end-day(t.end)),r={start:plan+slide,end,from:null,slide};out.set(t.id,r);return r}
-    const slide=(todo?start:fact)-plan;if(todo&&start<today()){start=today();from=null}
+    const slide=(todo?start:fact)-plan;
     const r={start,end:Math.max(today(),start+day(t.end)-plan),from,slide};out.set(t.id,r);return r};
   s.tasks.forEach(visit);return out;
 }

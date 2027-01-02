@@ -311,6 +311,14 @@ test('되돌리기는 내가 바꾼 항목만 되돌리고 팀원이 고친 것�
   await app.run('undo()');assert.equal(app.run(`state.tasks[0].title`),'팀원 이름');
 });
 
+test('마감 전인 작업에는 늘어난 부분이 없고, 기한이 지난 작업은 오늘까지만 늘어난다',async()=>{
+  const app=browser();await settle();await app.open();
+  await app.run(`(async()=>{const n=structuredClone(state),T=(id,a,b)=>({id,title:id,start:iso(today()+a),end:iso(today()+b),status:'예정',note:''});n.tasks.push(T('지남',-5,-3),T('마감 전',-3,2));await save(n)})()`);
+  const till=()=>app.run(`JSON.stringify(slipped(state.tasks).map(t=>t.till===undefined?null:t.till-today()))`);
+  assert.equal(till(),'[0,null]');
+  await app.run(`patch('tasks','지남',{start:iso(today()+1),end:iso(today()+3)})`);assert.equal(till(),'[null,null]');
+});
+
 test('늦은 작업을 완료해도 늦은 기간과 뒤 작업의 밀림이 남는다',async()=>{
   const app=browser();await settle();await app.open();
   const drawn=()=>JSON.parse(app.run(`JSON.stringify(slipped(state.tasks).map(t=>({start:day(t.start)-today(),end:day(t.end)-today(),till:t.till===undefined?null:t.till-today(),slip:t.slip||0,over:t.over||0})))`));
