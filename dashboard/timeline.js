@@ -531,19 +531,19 @@ const head=document.querySelector('header'),home=b.parentNode,place=()=>{const l
 if(cloudMode)startCloud();else route();
 // ── 타임라인에서 바로 만들고 잇고 옮기기(1-2 18:35 사용자). 마우스를 쓰는 가로 타임라인에서만 쓴다.
 //  · Ctrl: 커서가 있는 날의 칸이 옅은 주황으로 칠해지고(1-2 18:46 사용자), 누른 날부터 다음에 누른 날까지 막대가 생긴 뒤 이름을 적는다.
-//  · Ctrl로 작업 둘을 누르면 이어지고, 이미 이어진 둘이면 끊는다. Ctrl+Shift로 끌면 옮긴다. Ctrl+Z는 되돌린다.
-const quick={on:false,x:0,y:0,inside:false,make:null,from:null,move:null,layer:null,timer:0},MAC=/Mac/.test(globalThis.navigator?.platform||''),ctrlOf=e=>MAC?e.metaKey:e.ctrlKey;
+//  · Ctrl로 작업 둘을 누르면 이어지고, 이미 이어진 둘이면 끊는다. Ctrl+Shift로 끌면 옮긴다. Ctrl로 누른 작업은 백스페이스로 지운다. Ctrl+Z는 되돌린다.
+const quick={on:false,x:0,y:0,inside:false,make:null,from:null,pick:null,move:null,layer:null,timer:0},MAC=/Mac/.test(globalThis.navigator?.platform||''),ctrlOf=e=>MAC?e.metaKey:e.ctrlKey;
 const quickReady=()=>flat()&&currentView()==='dashboard'&&!!state&&!!plan?.flat&&!focus&&!held&&!document.querySelector('dialog[open]');
 const quickSpot=()=>{const r=viewport.getBoundingClientRect();return [quick.x-r.left-viewport.clientLeft+viewport.scrollLeft,quick.y-r.top-viewport.clientTop+viewport.scrollTop]};
 const quickDay=()=>Math.floor(quickSpot()[0]/scale+origin);
 const quickTask=node=>{const n=node?.closest?.('.t-task');if(n)return marks.find(m=>m.node===n)?.ids[0];
   // 막대 위의 물음표나 빗금을 눌러도 그 작업으로 본다.
   const [x,y]=quickSpot();return [...plan.tasks.values()].find(c=>x>c.x1-4&&x<c.tail+4&&y>c.barY-4&&y<c.barY+FLAT.bar+4)?.t.id};
-function quickStop(){const was=quick.make||quick.from||quick.move;quick.make=quick.from=quick.move=null;quickShow();return !!was}
+function quickStop(){const was=quick.make||quick.from||quick.move||quick.pick;quick.make=quick.from=quick.move=quick.pick=null;quickShow();return !!was}
 function quickShow(){
-  const {make,move,from}=quick,live=quickReady();if(!live&&(make||from||move))quick.make=quick.from=quick.move=null;
+  const {make,move,from}=quick,live=quickReady();if(!live)quick.make=quick.from=quick.move=quick.pick=null;
   const busyNow=live&&(quick.make||quick.move||quick.on);viewport.classList?.toggle('q-on',!!(live&&quick.on));
-  for(const m of marks)if(m.node.classList?.contains('t-task')){m.node.classList.toggle('q-from',live&&m.ids[0]===quick.from);m.node.classList.toggle('q-moving',live&&m.ids[0]===quick.move?.id&&quick.move.on)}
+  for(const m of marks)if(m.node.classList?.contains('t-task')){m.node.classList.toggle('q-from',live&&(m.ids[0]===quick.from||m.ids[0]===quick.pick));m.node.classList.toggle('q-moving',live&&m.ids[0]===quick.move?.id&&quick.move.on)}
   if(!busyNow){quick.layer?.remove();quick.layer=null;clearInterval(quick.timer);quick.timer=0;return}
   if(!quick.layer){quick.layer=el('div','q-layer');quick.layer.append(el('div','q-line'),el('div','q-day'),el('div','q-bar'),el('div','q-tie'));viewport.append(quick.layer)}
   const [line,day_,bar,tie_]=quick.layer.children,X=d=>(d-origin)*scale,[x,y]=quickSpot(),put=(n,on,css)=>{n.hidden=!on;if(on)n.style.cssText=css};
@@ -581,6 +581,11 @@ async function quickLink(one,two){
   const cut=predsOf(b).includes(a.id);if(!cut&&b.start<a.end)return toast('‘'+b.title+'’이(가) ‘'+a.title+'’이(가) 끝나기 전에 시작해서 이을 수 없습니다. 먼저 날짜를 옮겨 주세요.');
   const list=cut?predsOf(b).filter(x=>x!==a.id):[...predsOf(b),a.id];
   try{await patch('tasks',b.id,{predecessor:list[0]||'',also:list.slice(1)});toast(cut?'‘'+a.title+'’과(와) ‘'+b.title+'’의 연결을 끊었습니다.':'‘'+a.title+'’ 다음에 ‘'+b.title+'’을(를) 이었습니다.')}catch(e){toast(e.message)}}
+// Ctrl로 누른 작업을 지운다(1-2 18:54 사용자). 묻지 않고 지우는 대신 Ctrl+Z로 되돌릴 수 있다.
+async function quickDelete(id){
+  const t=state.tasks.find(t=>t.id===id);if(!t)return toast('제안은 여기에서 지울 수 없습니다. 작업 아래의 단추를 써 주세요.');
+  const next=structuredClone(state);next.tasks=next.tasks.filter(x=>x.id!==id);for(const x of next.tasks){if(x.predecessor===id)x.predecessor='';if(x.also)x.also=x.also.filter(p=>p!==id)}
+  quick.from=quick.pick=null;try{await save(next);toast('‘'+t.title+'’을(를) 지웠습니다. Ctrl+Z를 누르면 되돌립니다.')}catch(e){toast(e.message)}}
 async function quickMove(m,y){
   const t=state.tasks.find(t=>t.id===m.id);if(!t)return;const by=m.start-day(t.start),shown=m.start!==m.from,lanes=quickRow(m.id,y),next=structuredClone(state),it=next.tasks.find(x=>x.id===m.id);
   if(!shown){const row=plan.tasks.get(m.id)?.lane;plan.sign='';shapesFor='';draw();if(plan.tasks.get(m.id)?.lane!==row)keepUndo(null,null,{lanes});if(m.stopped)toast('앞 작업이 끝나야 해서 더 앞으로는 옮길 수 없습니다.');return}
@@ -593,9 +598,9 @@ viewport.addEventListener('pointerdown',e=>{
   if(!quick.make&&!id&&!quick.from){quick.make={start:quickDay(),end:quickDay(),y,px:e.clientX,fresh:true};quickShow()}},{capture:true});
 viewport.addEventListener('click',e=>{
   if(quick.swallow){quick.swallow=false;e.stopImmediatePropagation();e.preventDefault();return}
-  if(!quickReady()||e.target.closest('.q-name'))return;const ctrl=ctrlOf(e),m=quick.make;if(!ctrl&&!m||e.detail===0)return;e.stopImmediatePropagation();e.preventDefault();
+  if(!quickReady()||e.target.closest('.q-name'))return;const ctrl=ctrlOf(e),m=quick.make;if(quick.pick&&!ctrl){quick.pick=null;quickShow()}if(!ctrl&&!m||e.detail===0)return;e.stopImmediatePropagation();e.preventDefault();
   if(m?.input)return;if(m){if(m.fresh&&Math.abs(e.clientX-m.px)<6){m.fresh=false;return}quickShow();return quickName()}
-  if(e.shiftKey)return;const id=quickTask(e.target);if(!id){quick.from=null;return quickShow()}if(!quick.from||quick.from===id){quick.from=quick.from?null:id;return quickShow()}const from=quick.from;quick.from=null;quickShow();quickLink(from,id)},{capture:true});
+  if(e.shiftKey)return;const id=quickTask(e.target);if(!id){quick.from=quick.pick=null;return quickShow()}if(!quick.from){quick.from=quick.pick=id;return quickShow()}const from=quick.from;quick.from=quick.pick=null;if(from===id)return quickShow();quickShow();quickLink(from,id)},{capture:true});
 globalThis.addEventListener?.('pointermove',e=>{
   quick.x=e.clientX;quick.y=e.clientY;quick.inside=!!e.target?.closest?.('#viewport');if(!quick.on&&!quick.make&&!quick.move&&!ctrlOf(e))return;if(!quick.make?.input)quick.on=ctrlOf(e);if(!quick.on)quick.from=null;
   const m=quick.move;if(m){const [x,y]=quickSpot();if(!m.on&&Math.hypot(x-m.x,y-m.y)>4)m.on=true;quickAim()}quickShow()});
@@ -606,6 +611,7 @@ globalThis.addEventListener?.('keydown',e=>{
   const typing=e.target?.closest?.('input,textarea,select,[contenteditable]')&&e.target.type!=='checkbox';
   if(e.key==='Escape'&&quickStop()){e.stopImmediatePropagation();return}
   if(e.key===(MAC?'Meta':'Control')&&!quick.on&&!typing){quick.on=true;quickShow()}
+  if((e.key==='Backspace'||e.key==='Delete')&&quick.pick&&!quick.make&&!typing&&quickReady()){e.preventDefault();if(!e.repeat)quickDelete(quick.pick)}
   if(ctrlOf(e)&&!e.shiftKey&&!e.altKey&&e.code==='KeyZ'&&!typing&&state&&projectId&&!document.querySelector('dialog[open]')){e.preventDefault();if(!e.repeat)undo()}},true);
 globalThis.addEventListener?.('keyup',e=>{if(e.key===(MAC?'Meta':'Control')){quick.on=false;quick.from=null;quickShow()}},true);
 // 보기 좋게 정리(1-2 18:50 사용자): 날짜와 기간은 그대로 두고, 기억해 둔 줄을 지워 선이 짧고 덜 엇갈리는 자리를 처음부터 다시 찾는다.
