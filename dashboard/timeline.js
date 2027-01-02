@@ -530,13 +530,12 @@ const editorBefore=openEditor;openEditor=function(kind,id){editorBefore(kind,id)
 const head=document.querySelector('header'),home=b.parentNode,place=()=>{const loose=head.classList.contains('hidden');if(loose===b.classList.contains('loose'))return;b.classList.toggle('loose',loose);if(loose)document.body.append(b);else home.append(b)};place();new MutationObserver(place).observe(head,{attributes:true,attributeFilter:['class']})}
 if(cloudMode)startCloud();else route();
 // ── 타임라인에서 바로 만들고 잇고 옮기기(1-2 18:35 사용자). 마우스를 쓰는 가로 타임라인에서만 쓴다.
-//  · Ctrl: 커서가 닿은 날짜선이 또렷해지고, 누른 날부터 다음에 누른 날까지 막대가 생긴 뒤 이름을 적는다.
+//  · Ctrl: 커서가 있는 날의 칸이 옅은 주황으로 칠해지고(1-2 18:46 사용자), 누른 날부터 다음에 누른 날까지 막대가 생긴 뒤 이름을 적는다.
 //  · Ctrl로 작업 둘을 누르면 이어지고, 이미 이어진 둘이면 끊는다. Ctrl+Shift로 끌면 옮긴다. Ctrl+Z는 되돌린다.
 const quick={on:false,x:0,y:0,inside:false,make:null,from:null,move:null,layer:null,timer:0},MAC=/Mac/.test(globalThis.navigator?.platform||''),ctrlOf=e=>MAC?e.metaKey:e.ctrlKey;
 const quickReady=()=>flat()&&currentView()==='dashboard'&&!!state&&!!plan?.flat&&!focus&&!held&&!document.querySelector('dialog[open]');
 const quickSpot=()=>{const r=viewport.getBoundingClientRect();return [quick.x-r.left-viewport.clientLeft+viewport.scrollLeft,quick.y-r.top-viewport.clientTop+viewport.scrollTop]};
-// 선에 커서를 대면 그 날짜로 본다. 선의 바로 왼쪽도 조금은 같은 날짜로 친다.
-const quickDay=()=>Math.floor(quickSpot()[0]/scale+origin+Math.min(.3,8/scale));
+const quickDay=()=>Math.floor(quickSpot()[0]/scale+origin);
 const quickTask=node=>{const n=node?.closest?.('.t-task');if(n)return marks.find(m=>m.node===n)?.ids[0];
   // 막대 위의 물음표나 빗금을 눌러도 그 작업으로 본다.
   const [x,y]=quickSpot();return [...plan.tasks.values()].find(c=>x>c.x1-4&&x<c.tail+4&&y>c.barY-4&&y<c.barY+FLAT.bar+4)?.t.id};
@@ -548,11 +547,11 @@ function quickShow(){
   if(!busyNow){quick.layer?.remove();quick.layer=null;clearInterval(quick.timer);quick.timer=0;return}
   if(!quick.layer){quick.layer=el('div','q-layer');quick.layer.append(el('div','q-line'),el('div','q-day'),el('div','q-bar'),el('div','q-tie'));viewport.append(quick.layer)}
   const [line,day_,bar,tie_]=quick.layer.children,X=d=>(d-origin)*scale,[x,y]=quickSpot(),put=(n,on,css)=>{n.hidden=!on;if(on)n.style.cssText=css};
-  // 막대 끝은 커서에서 가장 가까운 날의 끝에 붙는다. 그리는 동안 보이는 끝이 그대로 완성된 막대의 끝이다(1-2 18:43 사용자).
-  if(make&&!make.input)make.end=Math.max(make.start,Math.round(x/scale+origin-.78));
-  const a=make?make.start:move?.on?move.start:0,b=make?make.end:move?.on?move.start+move.days:0,box=make||move?.on,at=move?.on?a:make?b+.78:quickDay(),top=make?make.y:move?y-move.grab:0;
-  put(line,!from&&(box||quick.inside),`left:${X(at)}px;top:${viewport.scrollTop}px;height:${viewport.clientHeight}px`);
-  const half=box?66:24;put(day_,!line.hidden,`left:${Math.max(viewport.scrollLeft+half,Math.min(viewport.scrollLeft+viewport.clientWidth-half,X(at)))}px;top:${viewport.scrollTop+7}px`);day_.textContent=box?md(iso(a))+' ~ '+md(iso(b))+' · '+(b-a+1)+'일':md(iso(at));
+  // 막대는 커서가 있는 날의 칸 끝까지 찬다.
+  if(make&&!make.input)make.end=Math.max(make.start,quickDay());
+  const a=make?make.start:move?.on?move.start:0,b=make?make.end:move?.on?move.start+move.days:0,box=make||move?.on,at=move?.on?a:make?b:quickDay(),top=make?make.y:move?y-move.grab:0;
+  put(line,!from&&(box||quick.inside),`left:${X(at)}px;top:${viewport.scrollTop}px;width:${scale}px;height:${viewport.clientHeight}px`);
+  const half=box?66:24;put(day_,!line.hidden,`left:${Math.max(viewport.scrollLeft+half,Math.min(viewport.scrollLeft+viewport.clientWidth-half,X(at+.5)))}px;top:${viewport.scrollTop+7}px`);day_.textContent=box?md(iso(a))+' ~ '+md(iso(b))+' · '+(b-a+1)+'일':md(iso(at));
   put(bar,!!box,`left:${X(a+.08)}px;top:${top-FLAT.bar/2}px;width:${Math.max(5,X(b+.78)-X(a+.08))}px`);
   const c=from&&plan.tasks.get(from);if(c){const x0=c.tail,y0=c.barY+FLAT.bar/2;put(tie_,quick.inside,`left:${x0}px;top:${y0-1}px;width:${Math.hypot(x-x0,y-y0)}px;transform:rotate(${Math.atan2(y-y0,x-x0)}rad)`)}else tie_.hidden=true;
   if(make?.input){make.input.style.left=Math.max(viewport.scrollLeft+8,Math.min(viewport.scrollLeft+viewport.clientWidth-250,X(a+.08)))+'px';make.input.style.top=make.y-FLAT.bar/2-36+'px'}
