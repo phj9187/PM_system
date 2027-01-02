@@ -411,7 +411,7 @@ function drawFlat(vp,box,sides,all){
   const heldTask=held&&all.find(t=>t.id===held);board.classList.toggle('held',!!heldTask);$('levelNote').textContent=heldTask?'‘'+heldTask.title+'’과(와) 이어진 작업 '+all.filter(t=>t.id!==held&&chainOf(held).has(t.id)).length+'개 · 여백을 누르면 풀립니다':slim>.5?'커서를 올리면 작업 이름이 나타납니다':all.length&&level<3?'확대하면 담당자와 세부 단계가 나타납니다':'';
   // '전체'에서는 이름이 없으므로 문제발생 아이콘을 막대 앞머리에 단다. 결정 물음표는 그 옆에 둔다.
   const warned=c=>slim>.5&&bad(c.t);for(const c of cards)if(warned(c)){const n=el('span','t-warn');n.append(icon('late'));n.style.cssText=`left:${c.x1-2}px;top:${c.barY-2.5}px;opacity:${slim*2-1}`;box.append(n);marks.push({node:n,ids:[c.t.id]})}
-  typed();
+  typed();if(!survey)quickShow();
   addAsks(box,c=>[c.x1+(warned(c)?20:1),c.barY-1.5],d=>[Math.max(4,Math.min(width-20,X(d+.5)-8)),27]);addIdeaButtons(box,c=>[c.x1,c.barY+FLAT.bar+10]);
   highlight();
 }
@@ -529,3 +529,82 @@ const editorBefore=openEditor;openEditor=function(kind,id){editorBefore(kind,id)
 // 로그인 화면에는 머리줄이 없으므로 버튼만 오른쪽 위에 띄운다.
 const head=document.querySelector('header'),home=b.parentNode,place=()=>{const loose=head.classList.contains('hidden');if(loose===b.classList.contains('loose'))return;b.classList.toggle('loose',loose);if(loose)document.body.append(b);else home.append(b)};place();new MutationObserver(place).observe(head,{attributes:true,attributeFilter:['class']})}
 if(cloudMode)startCloud();else route();
+// ── 타임라인에서 바로 만들고 잇고 옮기기(1-2 18:35 사용자). 마우스를 쓰는 가로 타임라인에서만 쓴다.
+//  · Ctrl: 커서가 닿은 날짜선이 또렷해지고, 누른 날부터 다음에 누른 날까지 막대가 생긴 뒤 이름을 적는다.
+//  · Ctrl로 작업 둘을 누르면 이어지고, 이미 이어진 둘이면 끊는다. Ctrl+Shift로 끌면 옮긴다. Ctrl+Z는 되돌린다.
+const quick={on:false,x:0,y:0,inside:false,make:null,from:null,move:null,layer:null,timer:0},MAC=/Mac/.test(globalThis.navigator?.platform||''),ctrlOf=e=>MAC?e.metaKey:e.ctrlKey;
+const quickReady=()=>flat()&&currentView()==='dashboard'&&!!state&&!!plan?.flat&&!focus&&!held&&!document.querySelector('dialog[open]');
+const quickSpot=()=>{const r=viewport.getBoundingClientRect();return [quick.x-r.left-viewport.clientLeft+viewport.scrollLeft,quick.y-r.top-viewport.clientTop+viewport.scrollTop]};
+// 선에 커서를 대면 그 날짜로 본다. 선의 바로 왼쪽도 조금은 같은 날짜로 친다.
+const quickDay=()=>Math.floor(quickSpot()[0]/scale+origin+Math.min(.3,8/scale));
+const quickTask=node=>{const n=node?.closest?.('.t-task');if(n)return marks.find(m=>m.node===n)?.ids[0];
+  // 막대 위의 물음표나 빗금을 눌러도 그 작업으로 본다.
+  const [x,y]=quickSpot();return [...plan.tasks.values()].find(c=>x>c.x1-4&&x<c.tail+4&&y>c.barY-4&&y<c.barY+FLAT.bar+4)?.t.id};
+function quickStop(){const was=quick.make||quick.from||quick.move;quick.make=quick.from=quick.move=null;quickShow();return !!was}
+function quickShow(){
+  const {make,move,from}=quick,live=quickReady();if(!live&&(make||from||move))quick.make=quick.from=quick.move=null;
+  const busyNow=live&&(quick.make||quick.move||quick.on);viewport.classList?.toggle('q-on',!!(live&&quick.on));
+  for(const m of marks)if(m.node.classList?.contains('t-task')){m.node.classList.toggle('q-from',live&&m.ids[0]===quick.from);m.node.classList.toggle('q-moving',live&&m.ids[0]===quick.move?.id&&quick.move.on)}
+  if(!busyNow){quick.layer?.remove();quick.layer=null;clearInterval(quick.timer);quick.timer=0;return}
+  if(!quick.layer){quick.layer=el('div','q-layer');quick.layer.append(el('div','q-line'),el('div','q-day'),el('div','q-bar'),el('div','q-tie'));viewport.append(quick.layer)}
+  const [line,day_,bar,tie_]=quick.layer.children,X=d=>(d-origin)*scale,[x,y]=quickSpot(),put=(n,on,css)=>{n.hidden=!on;if(on)n.style.cssText=css};
+  if(make&&!make.input)make.end=Math.max(make.start,quickDay());
+  const a=make?make.start:move?.on?move.start:0,b=make?make.end:move?.on?move.start+move.days:0,box=make||move?.on,at=make?.input?make.end:move?.on?a:make?make.end:quickDay(),top=make?make.y:move?y-move.grab:0;
+  put(line,!from&&(box||quick.inside),`left:${X(at)}px;top:${viewport.scrollTop}px;height:${viewport.clientHeight}px`);
+  const half=box?66:24;put(day_,!line.hidden,`left:${Math.max(viewport.scrollLeft+half,Math.min(viewport.scrollLeft+viewport.clientWidth-half,X(at)))}px;top:${viewport.scrollTop+7}px`);day_.textContent=box?md(iso(a))+' ~ '+md(iso(b))+' · '+(b-a+1)+'일':md(iso(at));
+  put(bar,!!box,`left:${X(a+.08)}px;top:${top-FLAT.bar/2}px;width:${Math.max(5,X(b+.78)-X(a+.08))}px`);
+  const c=from&&plan.tasks.get(from);if(c){const x0=c.tail,y0=c.barY+FLAT.bar/2;put(tie_,quick.inside,`left:${x0}px;top:${y0-1}px;width:${Math.hypot(x-x0,y-y0)}px;transform:rotate(${Math.atan2(y-y0,x-x0)}rad)`)}else tie_.hidden=true;
+  if(make?.input){make.input.style.left=Math.max(viewport.scrollLeft+8,Math.min(viewport.scrollLeft+viewport.clientWidth-250,X(a+.08)))+'px';make.input.style.top=make.y-FLAT.bar/2-36+'px'}
+  // 화면 끝에 커서를 두면 그쪽으로 넘어간다.
+  const r=viewport.getBoundingClientRect(),edge=box&&!make?.input&&(quick.x>r.right-34?1:quick.x<r.left+34?-1:0);
+  if(edge&&!quick.timer)quick.timer=setInterval(()=>{const old=viewport.scrollLeft;viewport.scrollLeft+=edge*9;if(viewport.scrollLeft!==old){quickAim();quickShow()}},30);else if(!edge&&quick.timer){clearInterval(quick.timer);quick.timer=0}
+}
+// 옮기는 작업이 갈 수 있는 가장 이른 날: 앞 작업이 끝나는 날(늦어지고 있으면 끝날 것으로 보이는 다음 날)
+function quickFloor(t){const f=forecast(state);return Math.max(-Infinity,...predsOf(t).map(id=>{const p=state.tasks.find(x=>x.id===id),end=day(p.end),till=f.get(id).end;return t.status==='예정'&&till>end?till+1:end}))}
+function quickAim(){const m=quick.move;if(!m?.on)return;const want=m.from+Math.round((quickSpot()[0]-m.x)/scale);m.start=Math.max(want,m.floor);m.stopped=want<m.floor}
+// 놓은 높이에 가까운 줄을 기억해 둔다. 그 줄이 차 있으면 가까운 자리를 자동으로 찾는다.
+function quickRow(id,y){
+  const memo=laneMemo.get(plan.where),old=memo&&new Map(memo),where=plan.where,lanes=plan.lanes,tops=plan.tops;if(!memo)return ()=>{};
+  let row=tops.findIndex((t,i)=>i<lanes&&y<tops[i+1]);if(y<tops[0]-4){for(const [k,v] of memo)memo.set(k,v+1);row=0}else if(row<0)row=lanes;memo.set(id,row);
+  return ()=>{laneMemo.set(where,old);if(plan){plan.sign='';shapesFor=''}}}
+function quickName(){
+  const m=quick.make,input=el('input','q-name');input.placeholder='작업 이름을 적고 Enter';input.maxLength=200;input.autocomplete='off';input.setAttribute('aria-label','새 작업 이름');m.input=input;quickShow();quick.layer.append(input);quickShow();input.focus({preventScroll:true});
+  const done=async()=>{if(m.saving||quick.make!==m)return;const title=input.value.trim();if(!title){quickStop();return toast('이름이 없어 작업을 만들지 않았습니다.')}
+    m.saving=true;const id=crypto.randomUUID(),next=structuredClone(state),lanes=quickRow(id,m.y);next.tasks.push({id,title,owner:role()==='owner'?'':me(),status:'예정',start:iso(m.start),end:iso(m.end),predecessor:'',also:[],size:'',goal:'',note:''});
+    try{await save(next);undoLog.at(-1).lanes=lanes;if(quick.make===m)quickStop();quickSeen(id);toast('‘'+title+'’을(를) 만들었습니다. Ctrl+Z를 누르면 되돌립니다.')}catch(e){lanes();m.saving=false;toast(e.message);input.focus()}};
+  input.onkeydown=e=>{e.stopPropagation();if(e.isComposing)return;if(e.key==='Enter'){e.preventDefault();done()}else if(e.key==='Escape'){e.preventDefault();quickStop()}};input.onblur=()=>{if(quick.make===m&&document.hasFocus())done()}}
+// 방금 만들거나 옮긴 작업이 화면 밖에 놓였으면 보이게 한다.
+function quickSeen(id){const c=plan?.tasks.get(id);if(!c)return;const top=c.y-FLAT.axis-10,low=c.barY+30-viewport.clientHeight;if(viewport.scrollTop>top)viewport.scrollTop=top;else if(viewport.scrollTop<low)viewport.scrollTop=low}
+async function quickLink(one,two){
+  let a=state.tasks.find(t=>t.id===one),b=state.tasks.find(t=>t.id===two);if(!a||!b)return toast('제안은 먼저 추가한 뒤에 이을 수 있습니다.');
+  if(predsOf(a).includes(b.id)||!predsOf(b).includes(a.id)&&a.end>b.start&&b.end<=a.start)[a,b]=[b,a];
+  const cut=predsOf(b).includes(a.id);if(!cut&&b.start<a.end)return toast('‘'+b.title+'’이(가) ‘'+a.title+'’이(가) 끝나기 전에 시작해서 이을 수 없습니다. 먼저 날짜를 옮겨 주세요.');
+  const list=cut?predsOf(b).filter(x=>x!==a.id):[...predsOf(b),a.id];
+  try{await patch('tasks',b.id,{predecessor:list[0]||'',also:list.slice(1)});toast(cut?'‘'+a.title+'’과(와) ‘'+b.title+'’의 연결을 끊었습니다.':'‘'+a.title+'’ 다음에 ‘'+b.title+'’을(를) 이었습니다.')}catch(e){toast(e.message)}}
+async function quickMove(m,y){
+  const t=state.tasks.find(t=>t.id===m.id);if(!t)return;const by=m.start-day(t.start),shown=m.start!==m.from,lanes=quickRow(m.id,y),next=structuredClone(state),it=next.tasks.find(x=>x.id===m.id);
+  if(!shown){const row=plan.tasks.get(m.id)?.lane;plan.sign='';shapesFor='';draw();if(plan.tasks.get(m.id)?.lane!==row)keepUndo(null,null,{lanes});if(m.stopped)toast('앞 작업이 끝나야 해서 더 앞으로는 옮길 수 없습니다.');return}
+  const gaps=gapsOf(next);slide(it,by);if(it.doneAt)it.doneAt=iso(Math.min(today(),day(it.doneAt)+by));const moved=pushAfter(next,[m.id],gaps);
+  try{await save(next);undoLog.at(-1).lanes=lanes;quickSeen(m.id);toast('‘'+t.title+'’을(를) '+span(it)+'(으)로 옮겼습니다.'+(moved.length?' 이어진 일 '+moved.length+'개도 함께 옮겼습니다.':'')+(m.stopped?' 앞 작업이 끝나야 해서 더 앞으로는 옮길 수 없습니다.':''))}catch(e){lanes();draw();toast(e.message)}}
+viewport.addEventListener('pointerdown',e=>{
+  if(e.button!==0||e.pointerType!=='mouse'||!quickReady()||e.target.closest('.q-name'))return;const ctrl=ctrlOf(e);if(!ctrl&&!quick.make)return;e.stopImmediatePropagation();
+  if(quick.make?.input)return;e.preventDefault();quick.x=e.clientX;quick.y=e.clientY;quick.inside=true;quick.on=ctrl;const id=quickTask(e.target),[x,y]=quickSpot();
+  if(ctrl&&e.shiftKey){const c=id&&plan.tasks.get(id),t=state.tasks.find(t=>t.id===id);if(c&&t){quick.from=null;quick.move={id,x,y,grab:y-c.barY-FLAT.bar/2,from:c.s,start:c.s,days:c.e-c.s,floor:quickFloor(t),on:false}}return}
+  if(!quick.make&&!id&&!quick.from){quick.make={start:quickDay(),end:quickDay(),y,px:e.clientX,fresh:true};quickShow()}},{capture:true});
+viewport.addEventListener('click',e=>{
+  if(quick.swallow){quick.swallow=false;e.stopImmediatePropagation();e.preventDefault();return}
+  if(!quickReady()||e.target.closest('.q-name'))return;const ctrl=ctrlOf(e),m=quick.make;if(!ctrl&&!m||e.detail===0)return;e.stopImmediatePropagation();e.preventDefault();
+  if(m?.input)return;if(m){if(m.fresh&&Math.abs(e.clientX-m.px)<6){m.fresh=false;return}quickShow();return quickName()}
+  if(e.shiftKey)return;const id=quickTask(e.target);if(!id){quick.from=null;return quickShow()}if(!quick.from||quick.from===id){quick.from=quick.from?null:id;return quickShow()}const from=quick.from;quick.from=null;quickShow();quickLink(from,id)},{capture:true});
+globalThis.addEventListener?.('pointermove',e=>{
+  quick.x=e.clientX;quick.y=e.clientY;quick.inside=!!e.target?.closest?.('#viewport');if(!quick.on&&!quick.make&&!quick.move&&!ctrlOf(e))return;if(!quick.make?.input)quick.on=ctrlOf(e);if(!quick.on)quick.from=null;
+  const m=quick.move;if(m){const [x,y]=quickSpot();if(!m.on&&Math.hypot(x-m.x,y-m.y)>4)m.on=true;quickAim()}quickShow()});
+globalThis.addEventListener?.('pointerup',()=>{const m=quick.move;if(!m)return;const y=quickSpot()[1];quickAim();quick.move=null;quick.swallow=true;setTimeout(()=>quick.swallow=false);quickShow();if(m.on)quickMove(m,y)});
+viewport.addEventListener('scroll',()=>{if(quick.layer)quickShow()});
+globalThis.addEventListener?.('blur',()=>{quick.on=false;quick.from=quick.move=null;quickShow()});
+globalThis.addEventListener?.('keydown',e=>{
+  const typing=e.target?.closest?.('input,textarea,select,[contenteditable]')&&e.target.type!=='checkbox';
+  if(e.key==='Escape'&&quickStop()){e.stopImmediatePropagation();return}
+  if(e.key===(MAC?'Meta':'Control')&&!quick.on&&!typing){quick.on=true;quickShow()}
+  if(ctrlOf(e)&&!e.shiftKey&&!e.altKey&&e.code==='KeyZ'&&!typing&&state&&projectId&&!document.querySelector('dialog[open]')){e.preventDefault();if(!e.repeat)undo()}},true);
+globalThis.addEventListener?.('keyup',e=>{if(e.key===(MAC?'Meta':'Control')){quick.on=false;quick.from=null;quickShow()}},true);

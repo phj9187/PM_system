@@ -300,6 +300,17 @@ test('앞 작업에 문제가 있으면 다음 작업까지 날이 남아도 연
   await app.run(`change('tasks','늦음',{status:'완료'},'')`);assert.equal(held('늦음','다음'),'');
 });
 
+test('되돌리기는 내가 바꾼 항목만 되돌리고 팀원이 고친 것은 지킨다',async()=>{
+  const app=browser();await settle();await app.open();
+  const add=id=>app.run(`(async()=>{const n=structuredClone(state);n.tasks.push({id:'${id}',title:'${id}',start:'2026-12-01',end:'2026-12-02',status:'예정',note:''});await save(n)})()`);
+  await add('a');await add('b');await app.run(`patch('tasks','a',{title:'바꾼 이름'})`);
+  await app.run('undo()');assert.equal(app.run(`state.tasks[0].title`),'a');
+  await app.run('undo()');assert.equal(app.run(`state.tasks.map(t=>t.id).join()`),'a');
+  // 내가 바꾼 뒤 다른 사람이 같은 항목을 또 고쳤으면 그대로 둔다.
+  await app.run(`patch('tasks','a',{title:'내 이름'})`);app.run(`state=structuredClone(state);state.tasks[0].title='팀원 이름'`);
+  await app.run('undo()');assert.equal(app.run(`state.tasks[0].title`),'팀원 이름');
+});
+
 test('늦은 작업을 완료해도 늦은 기간과 뒤 작업의 밀림이 남는다',async()=>{
   const app=browser();await settle();await app.open();
   const drawn=()=>JSON.parse(app.run(`JSON.stringify(slipped(state.tasks).map(t=>({start:day(t.start)-today(),end:day(t.end)-today(),till:t.till===undefined?null:t.till-today(),slip:t.slip||0,over:t.over||0})))`));

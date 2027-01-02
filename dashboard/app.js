@@ -41,7 +41,21 @@ function toast(s){const t=$('toast');t.textContent=s;t.classList.remove('hidden'
 async function request(path,options={}){if(localMode)return localRequest(path,options);if(cloudMode)return cloud.request(path,options,initialState);let r;try{r=await fetch(new URL(path,api),options)}catch(_){throw new Error('실행 서버에 연결하지 못했습니다. 코랩 런타임과 대시보드 실행 셀을 확인하세요.')}let b;try{b=await r.json()}catch(_){throw new Error('대시보드 연결이 만료되었거나 올바른 실행 링크가 아닙니다. 코랩에서 새 링크를 생성하세요.')}if(!r.ok)throw new Error(b.error||'요청에 실패했습니다.');return b}
 const statePath=()=>'projects/'+encodeURIComponent(projectId)+'/state';
 async function load(){if(!projectId)return refreshProjects();try{state=await request(statePath());render();$('saved').textContent=localMode?'파일 직접 실행 · 이 브라우저에 저장됩니다. 다른 기기와 공유되지 않으니 백업을 저장하세요.':cloudMode?'최신 상태를 불러왔습니다.':'저장된 상태를 불러왔습니다.'}catch(e){toast(e.message);$('saved').textContent=e.message}}
-async function save(next){if(busy)throw new Error('저장 중입니다. 잠시 후 다시 시도하세요.');tidy(next);validateState(next);busy=true;try{state=await request(statePath(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:next,revision:state.revision})});render();$('saved').textContent=(localMode?'브라우저 저장 완료 · ':cloudMode?'저장 완료 · 팀원에게도 보입니다 · ':'서버 저장 완료 · ')+new Date().toLocaleTimeString('ko-KR');return true}catch(e){if(!e.conflict)throw e;const clash=applyRemote(await request(statePath()));throw new Error(clash||'다른 팀원이 방금 먼저 저장했습니다. 최신 내용을 불러왔으니 다시 저장을 눌러 주세요.')}finally{busy=false}}
+// 되돌리기(1-2 18:35 사용자): 이 창에서 저장한 것만 차례로 되돌린다. 저장 전체가 아니라 그때 바뀐 항목만 되돌려, 팀원이 그사이 고친 것은 건드리지 않는다.
+let undoing=false;const undoLog=[];
+function keepUndo(before,after,rest){if(undoing)return;undoLog.push({pid:projectId,before,after,...rest});if(undoLog.length>30)undoLog.shift()}
+const plain=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.keys(x).sort().map(k=>[k,x[k]])):x);
+function undoInto(now,before,after){
+  const next=structuredClone(now),clash=()=>{throw new Error('그 뒤에 내용이 또 바뀌어 되돌릴 수 없습니다.')};
+  for(const k of new Set([...Object.keys(before.project),...Object.keys(after.project)])){const a=before.project[k],b=after.project[k];if(plain(a)===plain(b))continue;if(plain(next.project[k])!==plain(b))clash();if(a===undefined)delete next.project[k];else next.project[k]=structuredClone(a)}
+  for(const kind of ['goals','tasks','decisions']){const at=(s,id)=>s[kind].findIndex(x=>x.id===id);
+    for(const id of new Set([...before[kind],...after[kind]].map(x=>x.id))){const a=before[kind][at(before,id)],b=after[kind][at(after,id)],i=at(next,id);if(plain(a)===plain(b))continue;if(plain(next[kind][i])!==plain(b))clash();
+      if(!a)next[kind].splice(i,1);else if(!b)next[kind].splice(at(before,id),0,structuredClone(a));else next[kind][i]=structuredClone(a)}}
+  return next}
+async function undo(){
+  const last=undoLog.at(-1);if(!last||last.pid!==projectId)return toast('되돌릴 내용이 없습니다.');if(busy)return;
+  undoLog.pop();undoing=true;try{last.lanes?.();if(last.before)await save(undoInto(state,last.before,last.after));else draw();toast('바꾸기 전으로 되돌렸습니다.')}catch(e){toast(e.message)}finally{undoing=false}}
+async function save(next){if(busy)throw new Error('저장 중입니다. 잠시 후 다시 시도하세요.');tidy(next);validateState(next);busy=true;const was=state;try{state=await request(statePath(),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({state:next,revision:state.revision})});keepUndo(was,state);render();$('saved').textContent=(localMode?'브라우저 저장 완료 · ':cloudMode?'저장 완료 · 팀원에게도 보입니다 · ':'서버 저장 완료 · ')+new Date().toLocaleTimeString('ko-KR');return true}catch(e){if(!e.conflict)throw e;const clash=applyRemote(await request(statePath()));throw new Error(clash||'다른 팀원이 방금 먼저 저장했습니다. 최신 내용을 불러왔으니 다시 저장을 눌러 주세요.')}finally{busy=false}}
 // 상태가 바뀌면 쓸모없어진 보고(막힌 이유, 물음)를 지우고, 끝낸 날을 적어 둔다.
 function tidy(next){const was=new Map(state.tasks.map(t=>[t.id,t]));for(const t of next.tasks||[]){if(!t)continue;if(t.status!=='차단')delete t.block;if(t.status==='완료'||t.status==='차단')delete t.ask;if(t.status!=='완료')delete t.doneAt;else if(was.has(t.id)&&was.get(t.id).status!=='완료'&&!t.doneAt)t.doneAt=iso(today())}}
 // 다른 팀원이 저장한 내용을 화면에 반영한다. 편집 중인 항목이 바뀌었으면 덮어쓰기 전에 알린다.
